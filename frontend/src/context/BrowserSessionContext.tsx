@@ -5,6 +5,11 @@ import {
   type BrowserDocument,
   type BrowserExtractedRow,
 } from '../engine/browserExtractor';
+import {
+  discoverFieldsFromDocuments,
+  extractZipInBrowser,
+  type DiscoveredField,
+} from '../engine/fieldDiscovery';
 import { detectBrowserCapabilities, type ProcessingMode, type ProviderCapabilities } from '../engine/aiProviders';
 import { useToast } from '../components/Toast';
 import type { SchemaFieldDef } from '../types';
@@ -62,19 +67,6 @@ export const BUILTIN_TEMPLATES: LocalTemplate[] = [
       { name: 'Highest Degree', key: 'highest_degree', data_type: 'text', is_required: false, alternative_labels: ['Education', 'Qualification'] },
     ],
   },
-  {
-    id: 'tpl-receipt',
-    name: 'Receipt',
-    category: 'Finance',
-    description: 'Merchant, receipt number, transaction date, payment mode, and total.',
-    isBuiltin: true,
-    fields: [
-      { name: 'Merchant Name', key: 'merchant_name', data_type: 'text', is_required: true, alternative_labels: ['Store', 'Vendor', 'Paid To'] },
-      { name: 'Receipt Number', key: 'receipt_number', data_type: 'identifier', is_required: false, alternative_labels: ['Receipt No', 'Txn ID'] },
-      { name: 'Transaction Date', key: 'transaction_date', data_type: 'date', is_required: true, alternative_labels: ['Date', 'Paid On'] },
-      { name: 'Total Paid', key: 'total_paid', data_type: 'currency', is_required: true, alternative_labels: ['Amount', 'Total'] },
-    ],
-  },
 ];
 
 export type ProcessingStage =
@@ -82,6 +74,7 @@ export type ProcessingStage =
   | 'Detecting document type'
   | 'Extracting text'
   | 'Running OCR'
+  | 'Discovering available fields'
   | 'Identifying requested fields'
   | 'Validating results'
   | 'Preparing spreadsheet';
@@ -98,6 +91,8 @@ export interface ProcessingState {
 
 interface BrowserSessionContextValue {
   docs: BrowserDocument[];
+  discoveredFields: DiscoveredField[];
+  setDiscoveredFields: React.Dispatch<React.SetStateAction<DiscoveredField[]>>;
   fields: SchemaFieldDef[];
   setFields: React.Dispatch<React.SetStateAction<SchemaFieldDef[]>>;
   rows: BrowserExtractedRow[];
@@ -115,8 +110,16 @@ interface BrowserSessionContextValue {
   capabilities: ProviderCapabilities | null;
   refreshCapabilities: () => Promise<void>;
   processing: ProcessingState;
-  addFiles: (files: FileList | File[]) => Promise<void>;
-  loadSyntheticSamples: () => Promise<void>;
+  addFiles: (files: FileList | File[], autoDiscover?: boolean) => Promise<void>;
+  loadSyntheticMixedSamples: () => Promise<void>;
+  runDiscovery: (exhaustive?: boolean, docsOverride?: BrowserDocument[]) => void;
+  toggleDiscoveredField: (id: string) => void;
+  selectAllDiscovered: (selected: boolean) => void;
+  renameDiscoveredField: (id: string, newName: string) => void;
+  mergeDiscoveredFields: (ids: string[], mergedName: string) => void;
+  removeDiscoveredField: (id: string) => void;
+  addCustomDiscoveredField: (name: string, dataType: SchemaFieldDef['data_type']) => void;
+  reorderDiscoveredField: (id: string, direction: 'up' | 'down') => void;
   runExtraction: () => Promise<boolean>;
   cancelProcessing: () => void;
   removeDocument: (docId: string) => void;
@@ -134,7 +137,8 @@ const BrowserSessionContext = createContext<BrowserSessionContextValue | null>(n
 export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { notify } = useToast();
   const [docs, setDocs] = useState<BrowserDocument[]>([]);
-  const [fields, setFields] = useState<SchemaFieldDef[]>(BUILTIN_TEMPLATES[0].fields);
+  const [discoveredFields, setDiscoveredFields] = useState<DiscoveredField[]>([]);
+  const [fields, setFields] = useState<SchemaFieldDef[]>([]);
   const [rows, setRows] = useState<BrowserExtractedRow[]>([]);
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
   const [mode, setMode] = useState<ProcessingMode>('basic');
@@ -167,18 +171,43 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
     refreshCapabilities();
   }, [ollamaUrl]);
 
-  const addFiles = async (fileInput: FileList | File[]) => {
-    const arr = Array.from(fileInput);
-    if (!arr.length) return;
+  const runDiscovery = (exhaustive?: boolean, docsOverride?: BrowserDocument[]) => {
+    const targetDocs = docsOverride || docs;
+    if (!targetDocs.length) return;
+    const { fields: discovered } = discoverFieldsFromDocuments(targetDocs, { exhaustive });
+    setDiscoveredFields(discovered);
+    notify('success', `Discovered ${discovered.length} field(s) across ${targetDocs.length} document(s)`);
+  };
+
+  const addFiles = async (fileInput: FileList | File[], autoDiscover = true) => {
+    const rawArr = Array.from(fileInput);
+    if (!rawArr.length) return;
+
+    // Expand any ZIP archives safely
+    const expandedFiles: File[] = [];
+    for (const f of rawArr) {
+      if (f.name.toLowerCase().endsWith('.zip')) {
+        try {
+          const inner = await extractZipInBrowser(f);
+          expandedFiles.push(...inner);
+        } catch (err: any) {
+          notify('error', `ZIP Error (${f.name})`, err.message);
+        }
+      } else {
+        expandedFiles.push(f);
+      }
+    }
+    if (!expandedFiles.length) return;
+
     cancelRef.current = false;
     const t0 = performance.now();
     setProcessing({
       active: true,
       stage: 'Reading documents',
-      currentDocument: arr[0].name,
+      currentDocument: expandedFiles[0].name,
       completed: 0,
       failed: 0,
-      total: arr.length,
+      total: expandedFiles.length,
       elapsedMs: 0,
     });
 
@@ -186,9 +215,9 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
     const added: BrowserDocument[] = [];
     let failed = 0;
 
-    for (let i = 0; i < arr.length; i++) {
+    for (let i = 0; i < expandedFiles.length; i++) {
       if (cancelRef.current) break;
-      const f = arr[i];
+      const f = expandedFiles[i];
       setProcessing((p) => ({
         ...p,
         stage: 'Extracting text',
@@ -218,41 +247,158 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
       }));
     }
 
-    setDocs((prev) => [...prev, ...added]);
-    setProcessing((p) => ({ ...p, active: false }));
+    const nextDocs = [...docs, ...added];
+    setDocs(nextDocs);
 
-    if (added.length) {
-      notify('success', `Loaded ${added.length} document(s)`, 'Stored in browser RAM only.');
+    if (autoDiscover && nextDocs.length > 0) {
+      setProcessing((p) => ({ ...p, stage: 'Discovering available fields' }));
+      runDiscovery(nextDocs.length <= 20, nextDocs);
     }
+
+    setProcessing((p) => ({ ...p, active: false }));
     if (failed) {
-      notify('error', `${failed} file(s) could not be read`, 'Ensure files are valid PDF, image, DOCX, or TXT.');
+      notify('error', `${failed} file(s) could not be read`);
     }
   };
 
-  const loadSyntheticSamples = async () => {
+  const loadSyntheticMixedSamples = async () => {
     const f1 = new File(
       [
         'TAX INVOICE (SYNTHETIC SAMPLE)\nVendor Name: Northwind Industrial Supply\nInvoice Number: INV-2026-041\nInvoice Date: 2026-11-14\nTax Amount: $216.00\nTotal Amount: $1,416.00\n',
       ],
-      'SYNTHETIC_INVOICE_01.txt',
+      'invoices/SYNTHETIC_INV_01.txt',
       { type: 'text/plain' }
     );
     const f2 = new File(
       [
-        'TAX INVOICE (SYNTHETIC SAMPLE)\nSupplier: Apex Logistics Ltd\nInv No: INV-2026-088\nBill Date: 2026-11-18\nGST: $90.00\nGrand Total: $590.00\n',
+        'STATEMENT OF MARKS (SYNTHETIC SAMPLE)\nStudent Name: Aarav Sharma\nEnrolment No.: REG-2024-8812\nSemester: Semester VI\nTotal Marks: 500\nObtained Marks: 438\nPercentage: 87.6%\n',
       ],
-      'SYNTHETIC_INVOICE_02.txt',
+      'academic/SYNTHETIC_MARKSHEET_01.txt',
       { type: 'text/plain' }
     );
-    setFields(BUILTIN_TEMPLATES[0].fields);
-    await addFiles([f1, f2]);
+    const f3 = new File(
+      [
+        'RESUME (SYNTHETIC SAMPLE)\nCandidate Name: Priya Nair\nEmail: priya.nair@example.org\nMobile: +91-98200-11223\nHighest Degree: M.Tech Computer Science\n',
+      ],
+      'resumes/SYNTHETIC_RESUME_01.txt',
+      { type: 'text/plain' }
+    );
+    await addFiles([f1, f2, f3], true);
+  };
+
+  const toggleDiscoveredField = (id: string) => {
+    setDiscoveredFields((prev) => prev.map((f) => (f.id === id ? { ...f, selected: !f.selected } : f)));
+  };
+
+  const selectAllDiscovered = (selected: boolean) => {
+    setDiscoveredFields((prev) => prev.map((f) => ({ ...f, selected })));
+  };
+
+  const renameDiscoveredField = (id: string, newName: string) => {
+    setDiscoveredFields((prev) =>
+      prev.map((f) =>
+        f.id === id
+          ? {
+              ...f,
+              displayName: newName,
+              key: newName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || f.key,
+            }
+          : f
+      )
+    );
+  };
+
+  const mergeDiscoveredFields = (ids: string[], mergedName: string) => {
+    if (ids.length < 2) return;
+    const toMerge = discoveredFields.filter((f) => ids.includes(f.id));
+    if (toMerge.length < 2) return;
+
+    const mergedLabels = Array.from(new Set(toMerge.flatMap((f) => [f.displayName, ...f.originalLabels])));
+    const mergedSamples = Array.from(new Set(toMerge.flatMap((f) => f.sampleValues))).slice(0, 5);
+    const mergedDocs = Array.from(new Set(toMerge.flatMap((f) => f.sourceDocs)));
+    const totalAnalyzed = toMerge[0].totalAnalyzed;
+    const mergedField: DiscoveredField = {
+      id: crypto.randomUUID(),
+      key: mergedName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || toMerge[0].key,
+      displayName: mergedName,
+      originalLabels: mergedLabels,
+      dataType: toMerge[0].dataType,
+      documentCount: mergedDocs.length,
+      totalAnalyzed,
+      coveragePct: Math.min(100, Math.round((mergedDocs.length / Math.max(1, totalAnalyzed)) * 100)),
+      isEstimatedCoverage: toMerge[0].isEstimatedCoverage,
+      sampleValues: mergedSamples,
+      confidence: Math.round(toMerge.reduce((a, b) => a + b.confidence, 0) / toMerge.length),
+      sourceDocs: mergedDocs,
+      category: toMerge[0].category,
+      selected: true,
+    };
+
+    const idSet = new Set(ids);
+    setDiscoveredFields((prev) => [mergedField, ...prev.filter((f) => !idSet.has(f.id))]);
+    notify('success', `Merged ${toMerge.length} fields into "${mergedName}"`);
+  };
+
+  const removeDiscoveredField = (id: string) => {
+    setDiscoveredFields((prev) => prev.filter((f) => f.id !== id));
+  };
+
+  const addCustomDiscoveredField = (name: string, dataType: SchemaFieldDef['data_type']) => {
+    const key = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'custom_field';
+    const custom: DiscoveredField = {
+      id: crypto.randomUUID(),
+      key,
+      displayName: name,
+      originalLabels: [name],
+      dataType,
+      documentCount: 0,
+      totalAnalyzed: docs.length,
+      coveragePct: 0,
+      isEstimatedCoverage: false,
+      sampleValues: [],
+      confidence: 100,
+      sourceDocs: [],
+      category: 'custom',
+      selected: true,
+    };
+    setDiscoveredFields((prev) => [...prev, custom]);
+  };
+
+  const reorderDiscoveredField = (id: string, direction: 'up' | 'down') => {
+    setDiscoveredFields((prev) => {
+      const idx = prev.findIndex((f) => f.id === id);
+      if (idx === -1) return prev;
+      const target = direction === 'up' ? idx - 1 : idx + 1;
+      if (target < 0 || target >= prev.length) return prev;
+      const copy = [...prev];
+      [copy[idx], copy[target]] = [copy[target], copy[idx]];
+      return copy;
+    });
   };
 
   const runExtraction = async (): Promise<boolean> => {
     if (!docs.length) {
-      notify('warning', 'No documents loaded', 'Upload documents or load synthetic samples first.');
+      notify('warning', 'No documents loaded');
       return false;
     }
+
+    const selectedDiscovered = discoveredFields.filter((f) => f.selected);
+    const activeSchema: SchemaFieldDef[] = selectedDiscovered.length
+      ? selectedDiscovered.map((df) => ({
+          name: df.displayName,
+          key: df.key,
+          data_type: df.dataType,
+          is_required: false,
+          alternative_labels: df.originalLabels,
+        }))
+      : fields;
+
+    if (!activeSchema.length) {
+      notify('warning', 'Select at least one field before extracting');
+      return false;
+    }
+
+    setFields(activeSchema);
     cancelRef.current = false;
     const t0 = performance.now();
     const out: BrowserExtractedRow[] = [];
@@ -260,7 +406,7 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
 
     setProcessing({
       active: true,
-      stage: 'Detecting document type',
+      stage: 'Identifying requested fields',
       currentDocument: docs[0].filename,
       completed: 0,
       failed: 0,
@@ -283,7 +429,7 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
         elapsedMs: Math.round(performance.now() - t0),
       }));
       try {
-        const row = await extractDocumentInBrowser(doc, fields, mode, ollamaUrl, ollamaModel);
+        const row = await extractDocumentInBrowser(doc, activeSchema, mode, ollamaUrl, ollamaModel);
         out.push(row);
       } catch {
         failed += 1;
@@ -301,7 +447,7 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
     setRows(out);
     setSelectedRowIds([]);
     setProcessing((p) => ({ ...p, active: false }));
-    notify('success', `Extracted ${out.length} record(s)`, 'Open the Spreadsheet tab to inspect and export.');
+    notify('success', `Extracted ${out.length} record(s) across ${activeSchema.length} field(s)`);
     return true;
   };
 
@@ -343,14 +489,33 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
 
   const clearAllData = () => {
     setDocs([]);
+    setDiscoveredFields([]);
+    setFields([]);
     setRows([]);
     setSelectedRowIds([]);
-    notify('success', 'All session data cleared', 'Documents and extracted rows were wiped from browser memory.');
+    notify('success', 'All session data cleared');
   };
 
   const applyTemplate = (tpl: LocalTemplate) => {
-    setFields(tpl.fields.map((f) => ({ ...f })));
-    notify('success', `Applied "${tpl.name}" template`);
+    const mapped: DiscoveredField[] = tpl.fields.map((f) => ({
+      id: crypto.randomUUID(),
+      key: f.key || f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
+      displayName: f.name,
+      originalLabels: [f.name, ...(f.alternative_labels || [])],
+      dataType: f.data_type,
+      documentCount: 0,
+      totalAnalyzed: docs.length,
+      coveragePct: 0,
+      isEstimatedCoverage: false,
+      sampleValues: [],
+      confidence: 100,
+      sourceDocs: [],
+      category: tpl.category.toLowerCase(),
+      selected: true,
+    }));
+    setDiscoveredFields(mapped);
+    setFields(tpl.fields);
+    notify('success', `Applied "${tpl.name}" fields`);
   };
 
   const saveCustomTemplate = (name: string, category: string, description: string, tplFields: SchemaFieldDef[]) => {
@@ -375,6 +540,8 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
     <BrowserSessionContext.Provider
       value={{
         docs,
+        discoveredFields,
+        setDiscoveredFields,
         fields,
         setFields,
         rows,
@@ -393,7 +560,15 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
         refreshCapabilities,
         processing,
         addFiles,
-        loadSyntheticSamples,
+        loadSyntheticMixedSamples,
+        runDiscovery,
+        toggleDiscoveredField,
+        selectAllDiscovered,
+        renameDiscoveredField,
+        mergeDiscoveredFields,
+        removeDiscoveredField,
+        addCustomDiscoveredField,
+        reorderDiscoveredField,
         runExtraction,
         cancelProcessing,
         removeDocument,

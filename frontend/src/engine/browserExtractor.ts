@@ -19,6 +19,8 @@ export interface BrowserPage {
 export interface BrowserDocument {
   id: string;
   filename: string;
+  relativePath?: string;
+  category?: string;
   extension: string;
   sizeBytes: number;
   sha256: string;
@@ -171,6 +173,7 @@ export async function parseBrowserDocument(
   return {
     id: crypto.randomUUID(),
     filename: file.name,
+    relativePath: (file as any).webkitRelativePath || (file as any)._relativePath || file.name,
     extension: ext,
     sizeBytes: file.size,
     sha256,

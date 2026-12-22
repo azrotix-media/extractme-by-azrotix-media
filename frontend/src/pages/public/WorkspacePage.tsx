@@ -1,27 +1,31 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
   CheckCircle2,
   Cpu,
-  FileText,
-  FileUp,
+  FolderUp,
+  GitMerge,
   Loader2,
   Plus,
+  RefreshCw,
+  Search,
   Sparkles,
   Trash2,
+  Upload,
   XCircle,
 } from 'lucide-react';
 import { useBrowserSession } from '../../context/BrowserSessionContext';
-import { parseNaturalLanguageFields } from '../../engine/browserExtractor';
 import type { ProcessingMode } from '../../engine/aiProviders';
-import { useToast } from '../../components/Toast';
+import { Dialog } from '../../components/Dialog';
+import type { SchemaFieldDef } from '../../types';
 
 export const WorkspacePage: React.FC = () => {
   const {
     docs,
-    fields,
-    setFields,
+    discoveredFields,
     rows,
     mode,
     setMode,
@@ -30,57 +34,115 @@ export const WorkspacePage: React.FC = () => {
     capabilities,
     processing,
     addFiles,
-    loadSyntheticSamples,
+    loadSyntheticMixedSamples,
+    runDiscovery,
+    toggleDiscoveredField,
+    selectAllDiscovered,
+    renameDiscoveredField,
+    mergeDiscoveredFields,
+    removeDiscoveredField,
+    addCustomDiscoveredField,
+    reorderDiscoveredField,
     runExtraction,
     cancelProcessing,
     removeDocument,
-    templates,
-    applyTemplate,
   } = useBrowserSession();
 
-  const { notify } = useToast();
   const navigate = useNavigate();
   const [dragging, setDragging] = useState(false);
-  const [nlPrompt, setNlPrompt] = useState('');
+  const [fieldSearch, setFieldSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [sortBy, setSortBy] = useState<'coverage' | 'confidence' | 'name'>('coverage');
+
+  // Custom field dialog
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customName, setCustomName] = useState('');
+  const [customType, setCustomType] = useState<SchemaFieldDef['data_type']>('text');
+
+  // Merge dialog
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [mergeName, setMergeName] = useState('');
+
+  const categories = useMemo(() => {
+    const cats = new Set(discoveredFields.map((f) => f.category));
+    return ['all', ...Array.from(cats)];
+  }, [discoveredFields]);
+
+  const visibleFields = useMemo(() => {
+    return discoveredFields
+      .filter((f) => (categoryFilter === 'all' ? true : f.category === categoryFilter))
+      .filter(
+        (f) =>
+          !fieldSearch ||
+          f.displayName.toLowerCase().includes(fieldSearch.toLowerCase()) ||
+          f.originalLabels.some((l) => l.toLowerCase().includes(fieldSearch.toLowerCase()))
+      )
+      .sort((a, b) => {
+        if (sortBy === 'coverage') return b.coveragePct - a.coveragePct || b.confidence - a.confidence;
+        if (sortBy === 'confidence') return b.confidence - a.confidence;
+        return a.displayName.localeCompare(b.displayName);
+      });
+  }, [discoveredFields, categoryFilter, fieldSearch, sortBy]);
+
+  const selectedCount = discoveredFields.filter((f) => f.selected).length;
+  const selectedIds = discoveredFields.filter((f) => f.selected).map((f) => f.id);
+  const hasEstimated = discoveredFields.some((f) => f.isEstimatedCoverage);
+
+  const currentPipelineStep = rows.length > 0 ? 5 : discoveredFields.length > 0 ? 3 : docs.length > 0 ? 2 : 1;
 
   const handleExtract = async () => {
     const ok = await runExtraction();
-    if (ok) {
-      navigate('/spreadsheet');
-    }
+    if (ok) navigate('/spreadsheet');
   };
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
+      {/* Header & Pipeline Progress */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight">Extraction Workspace</h1>
+          <h1 className="text-lg font-semibold tracking-tight">Intelligent Document Workspace</h1>
           <p className="text-xs text-[#71717A] dark:text-zinc-400">
-            Drop documents, configure target columns, and extract structured data locally in your browser.
+            Upload any folder, ZIP archive, or batch of documents — DocGrid discovers available fields automatically.
           </p>
         </div>
         {rows.length > 0 && (
           <button
             onClick={() => navigate('/spreadsheet')}
-            className="dg-btn inline-flex items-center gap-1.5 rounded-md border border-[#166534] bg-[#F0FDF4] px-3 py-1.5 text-xs font-medium text-[#166534] hover:bg-[#DCFCE7] dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+            className="dg-btn inline-flex items-center gap-1.5 rounded-md border border-[#166534] bg-[#F0FDF4] px-3 py-1.5 text-xs font-medium text-[#166534] dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
           >
-            View {rows.length} Extracted Row(s) <ArrowRight className="h-3.5 w-3.5" />
+            Open Spreadsheet ({rows.length}) <ArrowRight className="h-3.5 w-3.5" />
           </button>
         )}
       </div>
 
-      {/* Real Multi-Stage Processing Progress */}
+      {/* 6-Stage Pipeline Bar */}
+      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 text-[11px]">
+        {['1. Upload', '2. Discover', '3. Select Fields', '4. Extract', '5. Review', '6. Export'].map((label, i) => {
+          const active = i + 1 <= currentPipelineStep;
+          return (
+            <div
+              key={label}
+              className={`rounded-md border px-2.5 py-1.5 font-medium text-center transition-colors ${
+                active
+                  ? 'border-[#166534]/40 bg-[#F0FDF4] text-[#166534] dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-400'
+                  : 'border-[#E4E4E7] bg-white text-[#71717A] dark:border-zinc-800 dark:bg-zinc-900'
+              }`}
+            >
+              {label}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Live Multi-Stage Progress */}
       {processing.active && (
         <div className="rounded-lg border border-[#166534]/40 bg-white p-4 shadow-sm dark:border-emerald-800 dark:bg-zinc-900">
           <div className="flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2 font-semibold text-[#166534] dark:text-emerald-400">
+            <span className="flex items-center gap-2 font-semibold text-[#166534] dark:text-emerald-400">
               <Loader2 className="h-4 w-4 animate-spin" />
-              <span>{processing.stage}...</span>
-            </div>
-            <button
-              onClick={cancelProcessing}
-              className="inline-flex items-center gap-1 text-[#DC2626] hover:underline"
-            >
+              {processing.stage}...
+            </span>
+            <button onClick={cancelProcessing} className="inline-flex items-center gap-1 text-[#DC2626] hover:underline">
               <XCircle className="h-3.5 w-3.5" /> Cancel
             </button>
           </div>
@@ -90,192 +152,254 @@ export const WorkspacePage: React.FC = () => {
               style={{ width: `${Math.round(((processing.completed + processing.failed) / Math.max(1, processing.total)) * 100)}%` }}
             />
           </div>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#71717A]">
-            <span className="truncate">Current: {processing.currentDocument}</span>
+          <div className="mt-2 flex justify-between text-[11px] text-[#71717A]">
+            <span className="truncate">{processing.currentDocument}</span>
             <span>
-              {processing.completed}/{processing.total} completed
-              {processing.failed > 0 ? ` · ${processing.failed} failed` : ''} · {(processing.elapsedMs / 1000).toFixed(1)}s
+              {processing.completed}/{processing.total} docs · {(processing.elapsedMs / 1000).toFixed(1)}s
             </span>
           </div>
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Upload Panel */}
-        <div className="rounded-lg border border-[#E4E4E7] bg-white p-4 lg:col-span-5 dark:border-zinc-800 dark:bg-zinc-900 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold">1. Documents ({docs.length})</h2>
-            <button
-              onClick={loadSyntheticSamples}
-              disabled={processing.active}
-              className="text-xs font-medium text-[#166534] hover:underline disabled:opacity-50 dark:text-emerald-400"
-            >
-              Load Synthetic Samples
-            </button>
-          </div>
-
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragging(false);
-              addFiles(e.dataTransfer.files);
-            }}
-            className={`flex flex-col items-center justify-center rounded-md border-2 border-dashed p-6 text-center transition-colors ${
-              dragging
-                ? 'border-[#166534] bg-[#F0FDF4] dark:border-emerald-500 dark:bg-emerald-950/30'
-                : 'border-[#E4E4E7] bg-[#F8F9FB] dark:border-zinc-700 dark:bg-zinc-950'
-            }`}
+      {/* Stage 1: Upload Files / Folder / ZIP */}
+      <div className="rounded-lg border border-[#E4E4E7] bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">Stage A: Upload Documents, Folder, or ZIP ({docs.length} loaded)</h2>
+          <button
+            onClick={loadSyntheticMixedSamples}
+            disabled={processing.active}
+            className="text-xs font-medium text-[#166534] hover:underline disabled:opacity-50 dark:text-emerald-400"
           >
-            <FileUp className={`h-6 w-6 ${dragging ? 'text-[#166534] scale-110' : 'text-[#71717A]'} transition-transform`} />
-            <p className="mt-2 text-xs font-medium">Drag &amp; drop PDF, PNG, JPG, WEBP, DOCX, or TXT</p>
-            <p className="mt-0.5 text-[11px] text-[#71717A]">Processed locally in browser memory</p>
-            <label className="dg-btn mt-3 cursor-pointer rounded-md bg-[#166534] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#14532D]">
-              Choose Files
+            Load Mixed Synthetic Folder (Invoice + Marksheet + Resume)
+          </button>
+        </div>
+
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            if (e.dataTransfer.files?.length) addFiles(e.dataTransfer.files, true);
+          }}
+          className={`flex flex-col items-center justify-center rounded-md border-2 border-dashed p-5 text-center transition-colors ${
+            dragging
+              ? 'border-[#166534] bg-[#F0FDF4] dark:border-emerald-500 dark:bg-emerald-950/30'
+              : 'border-[#E4E4E7] bg-[#F8F9FB] dark:border-zinc-700 dark:bg-zinc-950'
+          }`}
+        >
+          <p className="text-xs font-medium">Drop PDF, Image, DOCX, TXT, or ZIP archives here</p>
+          <p className="mt-0.5 text-[11px] text-[#71717A]">
+            Field discovery runs automatically in your browser with zero predefined columns
+          </p>
+          <div className="mt-3 flex flex-wrap justify-center gap-2">
+            <label className="dg-btn inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#166534] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#14532D]">
+              <Upload className="h-3.5 w-3.5" /> Select Files / ZIP
               <input
                 type="file"
                 multiple
-                accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.txt"
+                accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.txt,.zip"
                 className="hidden"
-                onChange={(e) => e.target.files && addFiles(e.target.files)}
+                onChange={(e) => e.target.files && addFiles(e.target.files, true)}
+              />
+            </label>
+            <label className="dg-btn inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#E4E4E7] bg-white px-3.5 py-1.5 text-xs font-medium hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900">
+              <FolderUp className="h-3.5 w-3.5" /> Select Folder
+              <input
+                type="file"
+                multiple
+                {...({ webkitdirectory: '', directory: '' } as any)}
+                className="hidden"
+                onChange={(e) => e.target.files && addFiles(e.target.files, true)}
               />
             </label>
           </div>
-
-          {docs.length === 0 ? (
-            <div className="rounded-md border border-[#E4E4E7] bg-[#F8F9FB] p-4 text-center text-xs text-[#71717A] dark:border-zinc-800 dark:bg-zinc-950">
-              No documents loaded yet. Drop files above or load synthetic samples to test immediately.
-            </div>
-          ) : (
-            <div className="max-h-52 overflow-y-auto divide-y divide-[#E4E4E7] rounded-md border border-[#E4E4E7] text-xs dark:border-zinc-800 dark:divide-zinc-800">
-              {docs.map((d) => (
-                <div key={d.id} className="flex items-center justify-between px-3 py-2">
-                  <div className="min-w-0">
-                    <div className="truncate font-medium">
-                      {d.filename}
-                      {d.isDuplicate && (
-                        <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">
-                          Duplicate SHA-256
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-[#71717A]">
-                      {d.pages.length} page(s) · {(d.sizeBytes / 1024).toFixed(1)} KB
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => removeDocument(d.id)}
-                    className="p-1 text-[#71717A] hover:text-[#DC2626]"
-                    aria-label={`Remove ${d.filename}`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
 
-        {/* Schema & Engine Panel */}
-        <div className="rounded-lg border border-[#E4E4E7] bg-white p-4 lg:col-span-7 dark:border-zinc-800 dark:bg-zinc-900 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold">2. Columns &amp; Extraction Engine</h2>
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              {templates.slice(0, 4).map((t) => (
-                <button
-                  key={t.id}
-                  onClick={() => applyTemplate(t)}
-                  className="dg-btn rounded border border-[#E4E4E7] px-2 py-0.5 hover:border-[#166534] dark:border-zinc-700"
+        {docs.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1">
+            <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
+              {docs.slice(0, 12).map((d) => (
+                <span
+                  key={d.id}
+                  className="inline-flex items-center gap-1 rounded border border-[#E4E4E7] bg-[#F8F9FB] px-2 py-0.5 text-[11px] dark:border-zinc-800 dark:bg-zinc-950"
                 >
-                  {t.name.split(' ')[0]}
-                </button>
+                  <span className="truncate max-w-[140px]" title={d.relativePath || d.filename}>
+                    {d.relativePath || d.filename}
+                  </span>
+                  <button onClick={() => removeDocument(d.id)} className="text-[#71717A] hover:text-[#DC2626]">
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </span>
               ))}
+              {docs.length > 12 && <span className="text-[11px] text-[#71717A]">+{docs.length - 12} more</span>}
+            </div>
+            <div className="flex items-center gap-2">
+              {hasEstimated && (
+                <button
+                  onClick={() => runDiscovery(true)}
+                  className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-800"
+                >
+                  <Sparkles className="h-3 w-3" /> Run Exhaustive Scan ({docs.length} docs)
+                </button>
+              )}
+              <button
+                onClick={() => runDiscovery(true)}
+                className="inline-flex items-center gap-1 rounded border border-[#E4E4E7] px-2.5 py-1 text-[11px] font-medium hover:bg-zinc-50 dark:border-zinc-700"
+              >
+                <RefreshCw className="h-3 w-3" /> Re-Discover Fields
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Stage 2: Intelligent Field Selection Interface */}
+      {discoveredFields.length > 0 && (
+        <div className="rounded-lg border border-[#E4E4E7] bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold">
+                Stage B: Select Discovered Fields ({selectedCount} of {discoveredFields.length} selected)
+              </h2>
+              <p className="text-[11px] text-[#71717A]">
+                {hasEstimated
+                  ? 'Estimated coverage from sample documents. Run Exhaustive Scan for exact counts.'
+                  : 'Exact coverage measured across all uploaded documents.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <button
+                onClick={() => selectAllDiscovered(true)}
+                className="rounded border border-[#E4E4E7] px-2.5 py-1 hover:bg-zinc-50 dark:border-zinc-700"
+              >
+                Select All
+              </button>
+              <button
+                onClick={() => selectAllDiscovered(false)}
+                className="rounded border border-[#E4E4E7] px-2.5 py-1 hover:bg-zinc-50 dark:border-zinc-700"
+              >
+                Deselect All
+              </button>
+              <button
+                disabled={selectedIds.length < 2}
+                onClick={() => {
+                  const first = discoveredFields.find((f) => f.selected);
+                  setMergeName(first?.displayName || 'Merged Field');
+                  setMergeOpen(true);
+                }}
+                className="inline-flex items-center gap-1 rounded border border-[#E4E4E7] px-2.5 py-1 disabled:opacity-40 hover:bg-zinc-50 dark:border-zinc-700"
+              >
+                <GitMerge className="h-3.5 w-3.5" /> Merge Selected ({selectedIds.length})
+              </button>
+              <button
+                onClick={() => setCustomOpen(true)}
+                className="inline-flex items-center gap-1 rounded border border-[#E4E4E7] px-2.5 py-1 hover:bg-zinc-50 dark:border-zinc-700"
+              >
+                <Plus className="h-3.5 w-3.5" /> Custom Field
+              </button>
             </div>
           </div>
 
-          <div className="flex gap-2">
-            <input
-              value={nlPrompt}
-              onChange={(e) => setNlPrompt(e.target.value)}
-              placeholder="Natural language: e.g. Extract student name, registration no, total marks, percentage..."
-              className="flex-1 rounded-md border border-[#E4E4E7] px-3 py-1.5 text-xs outline-none focus:border-[#166534] dark:border-zinc-700 dark:bg-zinc-950"
-            />
-            <button
-              onClick={() => {
-                const parsed = parseNaturalLanguageFields(nlPrompt);
-                if (parsed.length) {
-                  setFields(parsed);
-                  notify('success', `Parsed ${parsed.length} column(s) from instruction`);
-                } else {
-                  notify('warning', 'Could not parse columns', 'Try comma-separated field names.');
-                }
-              }}
-              className="dg-btn inline-flex items-center gap-1 rounded-md border border-[#E4E4E7] px-3 py-1.5 text-xs font-medium hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+          {/* Search, Category Filter & Sort */}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="flex flex-1 min-w-[200px] items-center gap-1.5 rounded-md border border-[#E4E4E7] px-2.5 py-1.5 dark:border-zinc-700">
+              <Search className="h-3.5 w-3.5 text-[#71717A]" />
+              <input
+                value={fieldSearch}
+                onChange={(e) => setFieldSearch(e.target.value)}
+                placeholder="Search discovered fields or original labels..."
+                className="w-full bg-transparent outline-none"
+              />
+            </div>
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="rounded-md border border-[#E4E4E7] bg-white px-2.5 py-1.5 dark:border-zinc-700 dark:bg-zinc-950"
             >
-              <Sparkles className="h-3.5 w-3.5" /> Parse
-            </button>
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c === 'all' ? 'All Categories' : c.replace('_', ' ')}
+                </option>
+              ))}
+            </select>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as any)}
+              className="rounded-md border border-[#E4E4E7] bg-white px-2.5 py-1.5 dark:border-zinc-700 dark:bg-zinc-950"
+            >
+              <option value="coverage">Sort: Coverage</option>
+              <option value="confidence">Sort: Confidence</option>
+              <option value="name">Sort: Name</option>
+            </select>
           </div>
 
-          <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-            {fields.map((f, idx) => (
+          {/* Field Selection List */}
+          <div className="max-h-80 overflow-y-auto divide-y divide-[#E4E4E7] rounded-md border border-[#E4E4E7] text-xs dark:border-zinc-800 dark:divide-zinc-800">
+            {visibleFields.map((f) => (
               <div
-                key={idx}
-                className="grid grid-cols-12 items-center gap-2 rounded-md border border-[#E4E4E7] bg-[#F8F9FB] p-2 text-xs dark:border-zinc-800 dark:bg-zinc-950"
+                key={f.id}
+                className={`dg-modal-enter grid grid-cols-12 items-center gap-2 px-3 py-2.5 ${
+                  f.selected ? 'bg-[#F0FDF4]/50 dark:bg-emerald-950/20' : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
+                }`}
               >
-                <input
-                  value={f.name}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setFields((prev) => prev.map((it, i) => (i === idx ? { ...it, name: val, key: undefined } : it)));
-                  }}
-                  placeholder="Column Name"
-                  className="col-span-4 rounded border border-[#E4E4E7] bg-white px-2 py-1 outline-none focus:border-[#166534] dark:border-zinc-700 dark:bg-zinc-900"
-                />
-                <select
-                  value={f.data_type}
-                  onChange={(e) => {
-                    const dt = e.target.value as any;
-                    setFields((prev) => prev.map((it, i) => (i === idx ? { ...it, data_type: dt } : it)));
-                  }}
-                  className="col-span-3 rounded border border-[#E4E4E7] bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900"
-                >
-                  {['text', 'identifier', 'currency', 'integer', 'decimal', 'date', 'email', 'phone', 'percentage'].map((t) => (
-                    <option key={t} value={t}>{t}</option>
-                  ))}
-                </select>
-                <input
-                  value={(f.alternative_labels || []).join(', ')}
-                  onChange={(e) => {
-                    const arr = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
-                    setFields((prev) => prev.map((it, i) => (i === idx ? { ...it, alternative_labels: arr } : it)));
-                  }}
-                  placeholder="Alt labels (comma sep)"
-                  className="col-span-4 rounded border border-[#E4E4E7] bg-white px-2 py-1 outline-none focus:border-[#166534] dark:border-zinc-700 dark:bg-zinc-900"
-                />
-                <button
-                  onClick={() => setFields((prev) => prev.filter((_, i) => i !== idx))}
-                  className="col-span-1 flex justify-end text-[#71717A] hover:text-[#DC2626]"
-                  aria-label="Remove column"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                <div className="col-span-5 sm:col-span-4 flex items-center gap-2 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={f.selected}
+                    onChange={() => toggleDiscoveredField(f.id)}
+                    aria-label={`Select ${f.displayName}`}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <input
+                      value={f.displayName}
+                      onChange={(e) => renameDiscoveredField(f.id, e.target.value)}
+                      className="w-full bg-transparent font-semibold outline-none focus:underline"
+                    />
+                    <div className="truncate text-[10px] text-[#71717A]">
+                      Labels: {f.originalLabels.join(', ')}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="col-span-3 sm:col-span-2">
+                  <div className="font-medium">
+                    {f.documentCount}/{f.totalAnalyzed} ({f.coveragePct}%)
+                  </div>
+                  <div className="text-[10px] text-[#71717A]">
+                    {f.isEstimatedCoverage ? 'Estimated' : 'Exact'} · {f.category.replace('_', ' ')}
+                  </div>
+                </div>
+
+                <div className="hidden sm:block sm:col-span-3 truncate text-[#71717A] font-mono text-[11px]">
+                  {f.sampleValues[0] || '(no sample)'}
+                </div>
+
+                <div className="col-span-2 text-center">
+                  <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] dark:bg-zinc-800">{f.dataType}</span>
+                  <div className="text-[10px] text-[#71717A] mt-0.5">{f.confidence}% conf</div>
+                </div>
+
+                <div className="col-span-2 sm:col-span-1 flex items-center justify-end gap-1">
+                  <button onClick={() => reorderDiscoveredField(f.id, 'up')} className="p-0.5 text-[#71717A] hover:text-[#18181B]" title="Move up">
+                    <ArrowUp className="h-3 w-3" />
+                  </button>
+                  <button onClick={() => reorderDiscoveredField(f.id, 'down')} className="p-0.5 text-[#71717A] hover:text-[#18181B]" title="Move down">
+                    <ArrowDown className="h-3 w-3" />
+                  </button>
+                  <button onClick={() => removeDiscoveredField(f.id)} className="p-0.5 text-[#71717A] hover:text-[#DC2626]" title="Remove">
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
 
-          <div className="flex items-center justify-between">
-            <button
-              onClick={() => setFields((prev) => [...prev, { name: 'New Column', data_type: 'text', is_required: false, alternative_labels: [] }])}
-              className="dg-btn inline-flex items-center gap-1 rounded border border-[#E4E4E7] px-2.5 py-1 text-xs font-medium hover:bg-zinc-50 dark:border-zinc-700"
-            >
-              <Plus className="h-3.5 w-3.5" /> Add Column
-            </button>
-          </div>
-
+          {/* Engine Settings & Primary Start Extraction CTA */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E4E4E7] pt-3 text-xs dark:border-zinc-800">
             <div className="flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-1.5">
@@ -295,7 +419,6 @@ export const WorkspacePage: React.FC = () => {
                 value={ocrLang}
                 onChange={(e) => setOcrLang(e.target.value)}
                 className="rounded border border-[#E4E4E7] bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-950"
-                aria-label="OCR Language"
               >
                 <option value="eng">English (eng)</option>
                 <option value="hin">Hindi (hin)</option>
@@ -305,33 +428,87 @@ export const WorkspacePage: React.FC = () => {
 
             <button
               onClick={handleExtract}
-              disabled={processing.active || docs.length === 0}
-              className="dg-btn inline-flex items-center gap-1.5 rounded-md bg-[#166534] px-4 py-2 font-medium text-white hover:bg-[#14532D] disabled:opacity-50"
+              disabled={processing.active || selectedCount === 0}
+              className="dg-btn inline-flex items-center gap-1.5 rounded-md bg-[#166534] px-5 py-2 font-medium text-white hover:bg-[#14532D] disabled:opacity-40"
             >
-              {processing.active ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-              Extract {docs.length > 0 ? `(${docs.length})` : ''}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Empty/Ready Hint */}
-      {rows.length > 0 && !processing.active && (
-        <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-[#F0FDF4] px-4 py-3 text-xs dark:border-emerald-900 dark:bg-emerald-950/30">
-          <span className="flex items-center gap-2 font-medium text-[#166534] dark:text-emerald-300">
-            <FileText className="h-4 w-4" />
-            {rows.length} record(s) ready in Spreadsheet Workspace.
-          </span>
-          <div className="flex gap-2">
-            <button onClick={() => navigate('/spreadsheet')} className="font-semibold text-[#166534] hover:underline dark:text-emerald-400">
-              Open Spreadsheet
-            </button>
-            <button onClick={() => navigate('/exports')} className="font-semibold text-[#166534] hover:underline dark:text-emerald-400">
-              Export Center
+              <CheckCircle2 className="h-4 w-4" />
+              Start Extraction ({selectedCount} {selectedCount === 1 ? 'field' : 'fields'})
             </button>
           </div>
         </div>
       )}
+
+      {/* Add Custom Field Dialog */}
+      <Dialog
+        open={customOpen}
+        onClose={() => setCustomOpen(false)}
+        title="Add Custom Field"
+        maxWidth="max-w-sm"
+        footer={
+          <>
+            <button onClick={() => setCustomOpen(false)} className="rounded border px-3 py-1.5 text-xs dark:border-zinc-700">Cancel</button>
+            <button
+              onClick={() => {
+                if (!customName.trim()) return;
+                addCustomDiscoveredField(customName.trim(), customType);
+                setCustomName('');
+                setCustomOpen(false);
+              }}
+              className="rounded bg-[#166534] px-3 py-1.5 text-xs font-medium text-white"
+            >
+              Add Field
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <input
+            value={customName}
+            onChange={(e) => setCustomName(e.target.value)}
+            placeholder="Field name"
+            className="w-full rounded border border-[#E4E4E7] px-3 py-1.5 dark:border-zinc-700 dark:bg-zinc-950"
+          />
+          <select
+            value={customType}
+            onChange={(e) => setCustomType(e.target.value as any)}
+            className="w-full rounded border border-[#E4E4E7] px-3 py-1.5 dark:border-zinc-700 dark:bg-zinc-950"
+          >
+            {['text', 'identifier', 'currency', 'integer', 'decimal', 'date', 'email', 'phone', 'percentage'].map((t) => (
+              <option key={t} value={t}>{t}</option>
+            ))}
+          </select>
+        </div>
+      </Dialog>
+
+      {/* Merge Fields Dialog */}
+      <Dialog
+        open={mergeOpen}
+        onClose={() => setMergeOpen(false)}
+        title={`Merge ${selectedIds.length} Selected Fields`}
+        maxWidth="max-w-sm"
+        footer={
+          <>
+            <button onClick={() => setMergeOpen(false)} className="rounded border px-3 py-1.5 text-xs dark:border-zinc-700">Cancel</button>
+            <button
+              onClick={() => {
+                if (!mergeName.trim()) return;
+                mergeDiscoveredFields(selectedIds, mergeName.trim());
+                setMergeOpen(false);
+              }}
+              className="rounded bg-[#166534] px-3 py-1.5 text-xs font-medium text-white"
+            >
+              Merge Fields
+            </button>
+          </>
+        }
+      >
+        <p className="text-[#71717A] mb-2">Enter the canonical name for the merged field:</p>
+        <input
+          value={mergeName}
+          onChange={(e) => setMergeName(e.target.value)}
+          className="w-full rounded border border-[#E4E4E7] px-3 py-1.5 dark:border-zinc-700 dark:bg-zinc-950"
+        />
+      </Dialog>
     </div>
   );
 };
