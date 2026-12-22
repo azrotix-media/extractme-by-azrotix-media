@@ -35,6 +35,7 @@ export const PublicShellLayout: React.FC = () => {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
 
@@ -173,6 +174,14 @@ export const PublicShellLayout: React.FC = () => {
 
           <div className="flex items-center gap-2 text-xs">
             <button
+              onClick={() => setGuideOpen(true)}
+              className="hidden sm:inline-flex items-center gap-1 rounded-md border border-[#E4E4E7] px-2.5 py-1 font-medium text-[#18181B] hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              <Info className="h-3.5 w-3.5 text-[#166534]" />
+              <span>How it works</span>
+            </button>
+
+            <button
               onClick={() => setPrivacyOpen(true)}
               className="hidden sm:inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-medium text-[#166534] hover:bg-emerald-100 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400"
             >
@@ -290,6 +299,24 @@ export const PublicShellLayout: React.FC = () => {
               <span>{item.label}</span>
             </button>
           ))}
+        </div>
+      </Dialog>
+
+      {/* Quick-Start Guide Dialog */}
+      <Dialog open={guideOpen} onClose={() => setGuideOpen(false)} title="How DocGrid Works" description="Zero-upload local document intelligence in 3 steps.">
+        <div className="space-y-3 text-xs">
+          <div className="rounded-lg border border-[#E4E4E7] bg-[#F8F9FB] p-3 dark:border-zinc-800 dark:bg-zinc-950">
+            <div className="font-semibold text-[#166534] dark:text-emerald-400">1. Upload Any Folder, ZIP, or Batch</div>
+            <p className="mt-1 text-[#71717A]">Drop PDFs, scanned images, DOCX, or TXT files. DocGrid assesses blur, shadows, and resolution automatically.</p>
+          </div>
+          <div className="rounded-lg border border-[#E4E4E7] bg-[#F8F9FB] p-3 dark:border-zinc-800 dark:bg-zinc-950">
+            <div className="font-semibold text-[#166534] dark:text-emerald-400">2. Select Discovered Fields</div>
+            <p className="mt-1 text-[#71717A]">DocGrid discovers available fields dynamically, normalizes equivalent labels, and lets you rename, merge, or add custom columns.</p>
+          </div>
+          <div className="rounded-lg border border-[#E4E4E7] bg-[#F8F9FB] p-3 dark:border-zinc-800 dark:bg-zinc-950">
+            <div className="font-semibold text-[#166534] dark:text-emerald-400">3. Verify &amp; Export XLSX / CSV / JSON</div>
+            <p className="mt-1 text-[#71717A]">Inspect side-by-side original &amp; restored evidence in the Spreadsheet workspace and export locally.</p>
+          </div>
         </div>
       </Dialog>
 
