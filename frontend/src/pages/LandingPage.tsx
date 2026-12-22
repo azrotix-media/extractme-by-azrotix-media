@@ -1,25 +1,33 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   CheckCircle2,
-  Database,
+  Cpu,
   FileCheck2,
   FileSpreadsheet,
   FileText,
-  Layers,
+  Globe,
+  Languages,
   Lock,
   Moon,
-  Search,
-  Server,
+  ScanLine,
   ShieldCheck,
-  SlidersHorizontal,
+  Sparkles,
   Sun,
   UploadCloud,
 } from 'lucide-react';
-import { useAuth } from '../hooks/useAuth';
+import {
+  Land,
+  PalettePicker,
+  PillTabs,
+  Segmented,
+  type CorbelPalette,
+  type CorbelTheme,
+} from '../components/ui/corbel-primitives';
 
 type DemoKey = 'invoice' | 'marksheet' | 'resume';
+type SectionId = 'product' | 'demo' | 'how' | 'features' | 'privacy';
 
 const DEMO_DATASETS: Record<
   DemoKey,
@@ -105,22 +113,23 @@ const DEMO_DATASETS: Record<
 
 export const ExtractMeLogo: React.FC<{ className?: string }> = ({ className = 'w-7 h-7' }) => (
   <svg viewBox="0 0 36 36" fill="none" className={className} aria-hidden="true">
-    <path d="M4 11V6C4 4.89543 4.89543 4 6 4H11" stroke="#16A34A" strokeWidth="2.8" strokeLinecap="round" />
-    <path d="M25 4H30C31.1046 4 32 4.89543 32 6V11" stroke="#16A34A" strokeWidth="2.8" strokeLinecap="round" />
-    <path d="M4 25V30C4 31.1046 4.89543 32 6 32H11" stroke="#16A34A" strokeWidth="2.8" strokeLinecap="round" />
-    <path d="M11 12H25M11 18H23M11 24H17" stroke="#16A34A" strokeWidth="2.5" strokeLinecap="round" />
-    <path d="M21 25L25 29L32 21" stroke="#16A34A" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M4 11V6C4 4.89543 4.89543 4 6 4H11" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
+    <path d="M25 4H30C31.1046 4 32 4.89543 32 6V11" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
+    <path d="M4 25V30C4 31.1046 4.89543 32 6 32H11" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
+    <path d="M25 32H30C31.1046 32 32 31.1046 32 30V25" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
+    <path d="M11 12H25M11 18H21M11 24H16" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+    <path d="M20 23L24 27L30 20" stroke="var(--cb-primary, #16A34A)" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
 
 export const ExtractMeWordmark: React.FC<{ compact?: boolean }> = ({ compact = false }) => (
   <div className="leading-none">
     <div className={`font-bold tracking-tight ${compact ? 'text-sm' : 'text-base'}`}>
-      <span className="text-[#18181B] dark:text-white">Extract</span>
-      <span className="text-[#16A34A]">Me</span>
+      <span>Extract</span>
+      <span style={{ color: 'var(--cb-primary, #16A34A)' }}>Me</span>
     </div>
     {!compact && (
-      <div className="mt-0.5 text-[8px] font-medium tracking-[0.18em] text-[#71717A] uppercase dark:text-zinc-400">
+      <div className="cb-faint mt-0.5 text-[9px] font-semibold tracking-[0.16em] uppercase">
         BY AZROTIX MEDIA
       </div>
     )}
@@ -128,7 +137,45 @@ export const ExtractMeWordmark: React.FC<{ compact?: boolean }> = ({ compact = f
 );
 
 export const LandingPage: React.FC = () => {
-  const { user, darkMode, toggleDarkMode } = useAuth();
+  const [theme, setTheme] = useState<CorbelTheme>(() =>
+    localStorage.getItem('extractme_cb_theme') === 'dark' ? 'dark' : 'light'
+  );
+  const [palette, setPalette] = useState<CorbelPalette>(() => {
+    const saved = localStorage.getItem('extractme_cb_palette');
+    if (saved === 'pastel' || saved === 'ocean' || saved === 'sage' || saved === 'mono') return saved;
+    return 'mono';
+  });
+
+  useEffect(() => {
+    localStorage.setItem('extractme_cb_theme', theme);
+  }, [theme]);
+  useEffect(() => {
+    localStorage.setItem('extractme_cb_palette', palette);
+  }, [palette]);
+
+  const toggleTheme = useCallback(
+    (e?: React.MouseEvent<HTMLElement>) => {
+      const next: CorbelTheme = theme === 'light' ? 'dark' : 'light';
+      const docWithVT = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void> } };
+      if (!docWithVT.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        setTheme(next);
+        return;
+      }
+      const x = e ? e.clientX : window.innerWidth / 2;
+      const y = e ? e.clientY : window.innerHeight / 2;
+      const endRadius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+      const transition = docWithVT.startViewTransition(() => setTheme(next));
+      transition.ready.then(() => {
+        document.documentElement.animate(
+          { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${endRadius}px at ${x}px ${y}px)`] },
+          { duration: 480, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', pseudoElement: '::view-transition-new(root)' }
+        );
+      });
+    },
+    [theme]
+  );
+
+  const [section, setSection] = useState<SectionId>('product');
   const [demoTab, setDemoTab] = useState<DemoKey>('invoice');
   const [selectedField, setSelectedField] = useState<string>('Invoice Number');
 
@@ -136,330 +183,332 @@ export const LandingPage: React.FC = () => {
   const currentRow = activeDemo.rows[0];
   const activeCell = currentRow[selectedField] || Object.values(currentRow)[0];
 
-  const handleTabChange = (key: DemoKey) => {
+  const handleDemoTabChange = (key: DemoKey) => {
     setDemoTab(key);
     setSelectedField(DEMO_DATASETS[key].columns[0]);
   };
 
+  const scrollToSection = (id: SectionId) => {
+    setSection(id);
+    const el = document.getElementById(id);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   return (
-    <div className="min-h-screen bg-[#F8F9FB] text-[#18181B] dark:bg-zinc-950 dark:text-zinc-100">
-      {/* Top Navigation */}
-      <header className="sticky top-0 z-40 border-b border-[#E4E4E7] bg-white/95 backdrop-blur-sm dark:border-zinc-800 dark:bg-zinc-950/95">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6">
-          <div className="flex items-center gap-8">
-            <Link to="/" className="flex items-center gap-2.5">
-              <ExtractMeLogo className="w-7 h-7" />
-              <ExtractMeWordmark />
-            </Link>
-            <nav className="hidden items-center gap-6 text-sm text-[#71717A] md:flex dark:text-zinc-400">
-              <a href="#demo" className="hover:text-[#18181B] dark:hover:text-white">Product</a>
-              <a href="#features" className="hover:text-[#18181B] dark:hover:text-white">Features</a>
-              <a href="#how-it-works" className="hover:text-[#18181B] dark:hover:text-white">How it works</a>
-              <a href="#solutions" className="hover:text-[#18181B] dark:hover:text-white">Solutions</a>
-              <a href="/api/docs" target="_blank" rel="noreferrer" className="hover:text-[#18181B] dark:hover:text-white">Documentation</a>
-            </nav>
+    <div className="cb relative min-h-screen overflow-x-clip" data-theme={theme} data-palette={palette}>
+      <div className="cb-mesh" aria-hidden="true" />
+
+      <div className="relative z-10 mx-auto flex min-h-screen max-w-[1360px] flex-col px-4 pb-12 pt-5 sm:px-6 lg:px-8">
+        {/* Top Floating Corbel Bar */}
+        <header className="cb-pane sticky top-4 z-40 mb-6 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-5">
+          <Link to="/" className="flex items-center gap-2.5">
+            <div className="grid h-9 w-9 place-items-center rounded-xl bg-[var(--cb-glass-2)] shadow-[inset_0_0_0_1px_var(--cb-rim)]">
+              <ExtractMeLogo className="h-5 w-5" />
+            </div>
+            <ExtractMeWordmark />
+          </Link>
+
+          <div className="hidden lg:block">
+            <PillTabs<SectionId>
+              label="Home sections"
+              value={section}
+              onSelect={scrollToSection}
+              items={[
+                { id: 'product', label: 'Product' },
+                { id: 'demo', label: 'Live Demo' },
+                { id: 'how', label: 'How it Works' },
+                { id: 'features', label: 'Capabilities' },
+                { id: 'privacy', label: 'Privacy' },
+              ]}
+            />
           </div>
-          <div className="flex items-center gap-3">
+
+          <div className="flex items-center gap-2">
             <button
-              onClick={toggleDarkMode}
-              className="rounded-md p-2 text-[#71717A] hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+              type="button"
+              onClick={toggleTheme}
               aria-label="Toggle theme"
+              className="cb-btn h-9 w-9 justify-center rounded-full p-0"
             >
-              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
             </button>
-            {user ? (
-              <Link
-                to="/app"
-                className="rounded-md bg-[#166534] px-3.5 py-1.5 text-sm font-medium text-white hover:bg-[#14532D]"
-              >
-                Open Server App
-              </Link>
-            ) : (
-              <>
-                <Link
-                  to="/workspace"
-                  className="rounded-md bg-[#166534] px-3.5 py-1.5 text-sm font-medium text-white hover:bg-[#14532D]"
-                >
-                  Open Workspace
-                </Link>
-                <Link
-                  to="/login"
-                  className="rounded-md px-3 py-1.5 text-sm font-medium text-[#18181B] hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800"
-                >
-                  Sign in
-                </Link>
-              </>
-            )}
+            <Link
+              to="/workspace"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--cb-pill)] px-4 text-xs font-semibold text-[var(--cb-on-pill)] transition-transform active:scale-95"
+            >
+              Open Workspace <ArrowRight size={14} />
+            </Link>
           </div>
-        </div>
-      </header>
+        </header>
 
-      {/* Hero Section */}
-      <section className="border-b border-[#E4E4E7] bg-white py-16 sm:py-20 dark:border-zinc-800 dark:bg-zinc-950">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <div className="max-w-3xl">
-            <div className="mb-4 inline-flex items-center gap-2 rounded-md border border-[#E4E4E7] bg-[#F8F9FB] px-2.5 py-1 text-xs font-medium text-[#166534] dark:border-zinc-800 dark:bg-zinc-900 dark:text-emerald-400">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Self-Hosted Document Intelligence &amp; Spreadsheet Automation
-            </div>
-            <h1 className="text-3xl font-semibold tracking-tight text-[#18181B] sm:text-5xl dark:text-white">
-              Your documents. Structured data. Zero manual entry.
-            </h1>
-            <p className="mt-4 text-base leading-relaxed text-[#71717A] sm:text-lg dark:text-zinc-400">
-              Upload documents in bulk, extract exactly the information you need, and turn it into verified, editable spreadsheets. All with privacy-first document intelligence running on your own infrastructure.
-            </p>
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Link
-                to="/workspace"
-                className="inline-flex items-center gap-2 rounded-md bg-[#166534] px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-[#14532D]"
-              >
-                Open Browser Workspace
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-              <a
-                href="#demo"
-                className="inline-flex items-center gap-2 rounded-md border border-[#E4E4E7] bg-white px-5 py-2.5 text-sm font-medium text-[#18181B] hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800"
-              >
-                Explore live demo
-              </a>
-            </div>
-          </div>
+        {/* Hero Section */}
+        <main className="grid flex-1 gap-6">
+          <Land i={0} className="cb-pane p-6 sm:p-10" label="Introduction">
+            <div id="product" className="grid gap-8 lg:grid-cols-12 lg:items-center">
+              <div className="lg:col-span-7">
+                <div className="cb-well mb-4 inline-flex items-center gap-2 rounded-full px-3 py-1 text-[11px] font-semibold">
+                  <ShieldCheck size={13} style={{ color: 'var(--cb-primary)' }} />
+                  Free · Open-Source (AGPL-3.0) · Privacy-First
+                </div>
 
-          {/* Interactive Product Demonstration */}
-          <div id="demo" className="mt-12 rounded-lg border border-[#E4E4E7] bg-[#F8F9FB] shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4E4E7] bg-white px-4 py-3 rounded-t-lg dark:border-zinc-800 dark:bg-zinc-950">
-              <div className="flex items-center gap-2">
-                {(Object.keys(DEMO_DATASETS) as DemoKey[]).map((key) => (
-                  <button
-                    key={key}
-                    onClick={() => handleTabChange(key)}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                      demoTab === key
-                        ? 'bg-[#166534] text-white'
-                        : 'text-[#71717A] hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800'
-                    }`}
+                <h1 className="text-[28px] font-bold leading-[1.08] tracking-[-0.03em] sm:text-[42px]">
+                  Your documents. Structured data. Zero manual entry.
+                </h1>
+
+                <p className="cb-muted mt-3 max-w-2xl text-sm leading-relaxed sm:text-base">
+                  <strong>Any document. Meaningful data.</strong> Upload folders, ZIP archives, PDFs, or scanned images.
+                  ExtractMe automatically discovers fields, runs multi-pass Hindi &amp; English OCR, and builds an editable
+                  spreadsheet — 100% locally in your browser or self-hosted server.
+                </p>
+
+                <div className="mt-6 flex flex-wrap items-center gap-3">
+                  <Link
+                    to="/workspace"
+                    className="inline-flex h-11 items-center gap-2 rounded-full bg-[var(--cb-pill)] px-6 text-xs font-semibold text-[var(--cb-on-pill)] shadow-sm transition-transform active:scale-95 sm:text-sm"
                   >
-                    {DEMO_DATASETS[key].label}
+                    <ScanLine size={16} /> Open Workspace
+                    <ArrowRight size={15} />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => scrollToSection('demo')}
+                    className="cb-btn h-11 rounded-full px-5 text-xs font-semibold sm:text-sm"
+                  >
+                    Explore Live Demo
                   </button>
-                ))}
+                </div>
+
+                <div className="mt-6 flex flex-wrap items-center gap-3">
+                  <span className="cb-faint text-[11px] font-semibold uppercase tracking-wider">Theme Palette:</span>
+                  <PalettePicker value={palette} onChange={setPalette} />
+                </div>
               </div>
-              <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-300">
-                SYNTHETIC DEMO DATA — Click any cell to inspect source evidence
-              </span>
+
+              {/* 4 Capability Tiles */}
+              <div className="grid grid-cols-2 gap-3 lg:col-span-5">
+                <div className="cb-tile cb-sky flex flex-col justify-between p-4 sm:p-5">
+                  <Lock size={18} className="opacity-75" />
+                  <div className="mt-4">
+                    <div className="text-sm font-bold">100% Local</div>
+                    <div className="mt-0.5 text-[11px] opacity-75">Zero cloud uploads or paid APIs</div>
+                  </div>
+                </div>
+                <div className="cb-tile cb-mint flex flex-col justify-between p-4 sm:p-5">
+                  <Sparkles size={18} className="opacity-75" />
+                  <div className="mt-4">
+                    <div className="text-sm font-bold">Dynamic Discovery</div>
+                    <div className="mt-0.5 text-[11px] opacity-75">Detects fields from your actual files</div>
+                  </div>
+                </div>
+                <div className="cb-tile cb-lemon flex flex-col justify-between p-4 sm:p-5">
+                  <Languages size={18} className="opacity-75" />
+                  <div className="mt-4">
+                    <div className="text-sm font-bold">English + हिंदी</div>
+                    <div className="mt-0.5 text-[11px] opacity-75">Devanagari &amp; cross-language extraction</div>
+                  </div>
+                </div>
+                <div className="cb-tile cb-coral flex flex-col justify-between p-4 sm:p-5">
+                  <FileSpreadsheet size={18} className="opacity-75" />
+                  <div className="mt-4">
+                    <div className="text-sm font-bold">Verified Export</div>
+                    <div className="mt-0.5 text-[11px] opacity-75">XLSX, UTF-8 CSV &amp; JSON reports</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </Land>
+
+          {/* Interactive Product Demo */}
+          <Land i={1} className="cb-pane p-6 sm:p-8" label="Interactive demo">
+            <div id="demo" className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-lg font-bold tracking-tight">Interactive Product Demo</h2>
+                  <span className="cb-well rounded-full px-2.5 py-0.5 text-[10px] font-semibold">
+                    Synthetic Sample Data
+                  </span>
+                </div>
+                <p className="cb-muted text-xs">
+                  Click any extracted cell on the right to inspect its exact source line on the document.
+                </p>
+              </div>
+
+              <Segmented<DemoKey>
+                small
+                label="Demo document type"
+                items={[
+                  { id: 'invoice', label: 'Invoices' },
+                  { id: 'marksheet', label: 'Marksheets' },
+                  { id: 'resume', label: 'Resumes' },
+                ]}
+                value={demoTab}
+                onChange={handleDemoTabChange}
+              />
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12">
-              {/* Left: Spreadsheet Preview */}
-              <div className="border-b border-[#E4E4E7] p-4 lg:col-span-7 lg:border-b-0 lg:border-r dark:border-zinc-800">
-                <div className="mb-2 flex items-center justify-between text-xs text-[#71717A] dark:text-zinc-400">
-                  <span className="font-medium text-[#18181B] dark:text-zinc-200">Editable Output Grid (Main Sheet)</span>
-                  <span>1 record · Source verification active</span>
+            <div className="grid gap-4 lg:grid-cols-12">
+              {/* Document Source View */}
+              <div className="rounded-2xl bg-[var(--cb-glass-2)] p-4 lg:col-span-5">
+                <div className="mb-2.5 flex items-center justify-between border-b border-[var(--cb-line)] pb-2 text-xs">
+                  <span className="flex items-center gap-1.5 font-bold">
+                    <FileText size={14} /> {activeDemo.filename}
+                  </span>
+                  <span className="cb-muted text-[11px]">Source Page 1</span>
                 </div>
-                <div className="overflow-x-auto rounded-md border border-[#E4E4E7] bg-white dark:border-zinc-800 dark:bg-zinc-950">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-[#E4E4E7] bg-[#F8F9FB] text-[#71717A] dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-                      <tr>
-                        <th className="px-3 py-2 font-medium">#</th>
-                        {activeDemo.columns.map((col) => (
-                          <th key={col} className="px-3 py-2 font-medium whitespace-nowrap">
-                            {col}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr className="divide-x divide-[#E4E4E7] dark:divide-zinc-800">
-                        <td className="px-3 py-2.5 text-[#71717A]">1</td>
-                        {activeDemo.columns.map((col) => {
-                          const cell = currentRow[col];
-                          const isSelected = selectedField === col;
-                          return (
-                            <td
-                              key={col}
-                              onClick={() => setSelectedField(col)}
-                              className={`cursor-pointer px-3 py-2.5 whitespace-nowrap transition-colors ${
-                                isSelected
-                                  ? 'bg-[#DCFCE7] font-medium text-[#14532D] ring-1 ring-inset ring-[#166534] dark:bg-emerald-950 dark:text-emerald-200'
-                                  : 'hover:bg-zinc-50 dark:hover:bg-zinc-900'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span>{cell.val}</span>
-                                <span
-                                  className={`inline-block h-1.5 w-1.5 rounded-full ${
-                                    cell.conf >= 90 ? 'bg-[#16A34A]' : 'bg-[#D97706]'
-                                  }`}
-                                  title={`Confidence: ${cell.conf}%`}
-                                />
-                              </div>
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-
-                {activeCell && (
-                  <div className="mt-3 flex flex-wrap items-center gap-4 rounded-md border border-[#E4E4E7] bg-white px-3 py-2 text-xs dark:border-zinc-800 dark:bg-zinc-950">
-                    <div>
-                      <span className="text-[#71717A]">Field:</span>{' '}
-                      <span className="font-medium">{selectedField}</span>
-                    </div>
-                    <div>
-                      <span className="text-[#71717A]">Confidence:</span>{' '}
-                      <span className="font-medium text-[#16A34A]">{activeCell.conf}%</span>
-                    </div>
-                    <div>
-                      <span className="text-[#71717A]">Method:</span>{' '}
-                      <span className="font-mono text-[11px]">{activeCell.method}</span>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Right: Source Document Evidence Viewer */}
-              <div className="p-4 lg:col-span-5">
-                <div className="mb-2 flex items-center justify-between text-xs text-[#71717A] dark:text-zinc-400">
-                  <span className="font-medium text-[#18181B] dark:text-zinc-200">Source Document Evidence</span>
-                  <span className="font-mono text-[11px]">{activeDemo.filename}</span>
-                </div>
-                <div className="rounded-md border border-[#E4E4E7] bg-white p-4 font-mono text-xs leading-6 dark:border-zinc-800 dark:bg-zinc-950">
-                  {activeDemo.docLines.map((line, i) => {
-                    const highlighted = activeCell?.lineIdx === i;
+                <div className="grid gap-1 font-mono text-xs">
+                  {activeDemo.docLines.map((line, idx) => {
+                    const highlighted = activeCell?.lineIdx === idx;
                     return (
                       <div
-                        key={i}
-                        className={`rounded px-2 py-0.5 transition-colors ${
+                        key={idx}
+                        className={`rounded-lg px-2.5 py-1.5 transition-colors ${
                           highlighted
-                            ? 'bg-[#DCFCE7] font-semibold text-[#14532D] ring-1 ring-[#166534] dark:bg-emerald-950 dark:text-emerald-200'
-                            : 'text-[#71717A] dark:text-zinc-400'
+                            ? 'bg-[var(--cb-primary-soft)] font-semibold text-[var(--cb-primary-ink)] ring-1 ring-[var(--cb-primary)]'
+                            : 'cb-muted'
                         }`}
                       >
+                        <span className="cb-faint mr-2 select-none text-[10px]">{idx + 1}.</span>
                         {line}
                       </div>
                     );
                   })}
                 </div>
               </div>
+
+              {/* Extracted Structured Output */}
+              <div className="flex flex-col justify-between rounded-2xl bg-[var(--cb-glass-2)] p-4 lg:col-span-7">
+                <div>
+                  <div className="mb-3 flex items-center justify-between border-b border-[var(--cb-line)] pb-2 text-xs">
+                    <span className="flex items-center gap-1.5 font-bold">
+                      <FileCheck2 size={14} /> Extracted Record Preview
+                    </span>
+                    {activeCell && (
+                      <span className="cb-well rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
+                        {activeCell.method} · {activeCell.conf}% confidence
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {activeDemo.columns.map((col) => {
+                      const cell = currentRow[col];
+                      const active = selectedField === col;
+                      return (
+                        <button
+                          key={col}
+                          type="button"
+                          onClick={() => setSelectedField(col)}
+                          className={`flex flex-col rounded-xl p-3 text-left transition-all ${
+                            active
+                              ? 'bg-[var(--cb-glass-3)] shadow-[inset_0_0_0_1.5px_var(--cb-text)]'
+                              : 'bg-[var(--cb-glass)] hover:bg-[var(--cb-glass-3)]'
+                          }`}
+                        >
+                          <span className="cb-muted text-[11px] font-semibold">{col}</span>
+                          <span className="mt-1 text-sm font-bold">{cell?.val}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--cb-line)] pt-3">
+                  <span className="cb-muted text-xs">Ready to process your own PDFs, scans, or folders?</span>
+                  <Link
+                    to="/workspace"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--cb-pill)] px-4 text-xs font-semibold text-[var(--cb-on-pill)]"
+                  >
+                    Launch Workspace <ArrowRight size={13} />
+                  </Link>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-      </section>
+          </Land>
 
-      {/* How ExtractMe Works */}
-      <section id="how-it-works" className="py-16">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <div className="max-w-2xl">
-            <h2 className="text-2xl font-semibold tracking-tight">How ExtractMe works</h2>
-            <p className="mt-2 text-sm text-[#71717A] dark:text-zinc-400">
-              A deterministic, auditable pipeline from raw files to verified spreadsheets.
-            </p>
-          </div>
-          <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              { icon: UploadCloud, title: '1. Bulk Upload', desc: 'Drop PDFs, scans, images, DOCX, TXT, or ZIP archives. SHA-256 deduplication and magic-byte checks run automatically.' },
-              { icon: SlidersHorizontal, title: '2. Define Schema', desc: 'Use natural language, custom columns, saved templates, or automatic field discovery.' },
-              { icon: Layers, title: '3. Hybrid Extraction', desc: 'Direct text parsing, OpenCV + Tesseract OCR, RapidFuzz label matching, and optional local Ollama Qwen2.5.' },
-              { icon: FileSpreadsheet, title: '4. Verify & Export', desc: 'Edit cells in an Excel-grade grid, click any value to verify its source page, clean data, and export XLSX.' },
-            ].map((step) => (
-              <div key={step.title} className="rounded-lg border border-[#E4E4E7] bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
-                <step.icon className="h-5 w-5 text-[#166534] dark:text-emerald-400" />
-                <h3 className="mt-3 text-sm font-semibold">{step.title}</h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-[#71717A] dark:text-zinc-400">{step.desc}</p>
+          {/* How It Works */}
+          <Land i={2} label="How it works" className="grid gap-4 md:grid-cols-3">
+            <div id="how" className="cb-pane p-6">
+              <div className="cb-well mb-3 grid h-9 w-9 place-items-center rounded-xl">
+                <UploadCloud size={17} />
               </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Core Capabilities */}
-      <section id="features" className="border-t border-[#E4E4E7] bg-white py-16 dark:border-zinc-800 dark:bg-zinc-950">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <h2 className="text-2xl font-semibold tracking-tight">Built for operational accuracy</h2>
-          <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-3">
-            {[
-              { icon: FileText, title: 'Supported Formats', desc: 'Digital & scanned PDFs, PNG, JPG, TIFF, WEBP, DOCX, TXT, and nested ZIP archives with bomb protection.' },
-              { icon: Search, title: 'Source Verification', desc: 'Every extracted cell links back to its source document, page number, raw text snippet, and OCR bounding box.' },
-              { icon: Lock, title: '100% Offline & Private', desc: 'Zero external AI or OCR APIs. Runs on CPU or a 4GB RTX 3050 GPU using open-source OCR and local models.' },
-              { icon: FileCheck2, title: 'Data Cleaning & Formulas', desc: 'Normalize dates, currencies, phones, and names. Add AST-validated calculated columns with preview and undo.' },
-              { icon: Database, title: 'Multi-Record & Multi-Sheet', desc: 'Extract document headers to the Main sheet and table line items to secondary sheets in a single workbook.' },
-              { icon: Server, title: 'Developer REST API', desc: 'Versioned FastAPI endpoints with scoped API keys, OpenAPI docs, and SSE progress streaming.' },
-            ].map((f) => (
-              <div key={f.title} className="rounded-lg border border-[#E4E4E7] bg-[#F8F9FB] p-5 dark:border-zinc-800 dark:bg-zinc-900">
-                <f.icon className="h-5 w-5 text-[#166534] dark:text-emerald-400" />
-                <h3 className="mt-3 text-sm font-semibold">{f.title}</h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-[#71717A] dark:text-zinc-400">{f.desc}</p>
+              <h3 className="text-sm font-bold">1. Upload Files, Folders, or ZIP</h3>
+              <p className="cb-muted mt-1.5 text-xs leading-relaxed">
+                Drop mixed PDFs, scanned images, DOCX files, or entire folders. Duplicate files are detected via SHA-256.
+              </p>
+            </div>
+            <div className="cb-pane p-6">
+              <div className="cb-well mb-3 grid h-9 w-9 place-items-center rounded-xl">
+                <Sparkles size={17} />
               </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Industry Use Cases */}
-      <section id="solutions" className="border-t border-[#E4E4E7] py-16 dark:border-zinc-800">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <h2 className="text-2xl font-semibold tracking-tight">Industry workflows</h2>
-          <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              { title: 'Education & Admissions', desc: 'Convert thousands of student marksheets and admission forms into verified registrar spreadsheets.' },
-              { title: 'Finance & Accounting', desc: 'Extract vendor invoices, receipts, GST/VAT totals, and line items with formula-safe XLSX exports.' },
-              { title: 'HR & Recruiting', desc: 'Parse candidate resumes into structured talent matrices with email, phone, degree, and experience.' },
-              { title: 'Operations & Logistics', desc: 'Standardize purchase orders, certificates, and compliance forms across regional teams.' },
-            ].map((u) => (
-              <div key={u.title} className="rounded-lg border border-[#E4E4E7] bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
-                <h3 className="text-sm font-semibold">{u.title}</h3>
-                <p className="mt-1.5 text-xs leading-relaxed text-[#71717A] dark:text-zinc-400">{u.desc}</p>
+              <h3 className="text-sm font-bold">2. Discover &amp; Select Fields</h3>
+              <p className="cb-muted mt-1.5 text-xs leading-relaxed">
+                ExtractMe analyzes key-value pairs, table headers, and Hindi/English labels dynamically — no fixed schema needed.
+              </p>
+            </div>
+            <div className="cb-pane p-6">
+              <div className="cb-well mb-3 grid h-9 w-9 place-items-center rounded-xl">
+                <CheckCircle2 size={17} />
               </div>
-            ))}
-          </div>
-        </div>
-      </section>
+              <h3 className="text-sm font-bold">3. Verify &amp; Export Spreadsheet</h3>
+              <p className="cb-muted mt-1.5 text-xs leading-relaxed">
+                Inspect source evidence side-by-side in the verification sheet, edit cells inline, and export XLSX, CSV, or JSON.
+              </p>
+            </div>
+          </Land>
 
-      {/* Open Source Distribution */}
-      <section className="border-t border-[#E4E4E7] bg-white py-16 dark:border-zinc-800 dark:bg-zinc-950">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <h2 className="text-2xl font-semibold tracking-tight">100% Free &amp; Open-Source (AGPL-3.0)</h2>
-          <p className="mt-2 text-sm text-[#71717A] dark:text-zinc-400">
-            No subscriptions, no usage credits, and no artificial limits. Run directly in your browser or self-host via Docker.
-          </p>
-        </div>
-      </section>
-
-      {/* FAQ */}
-      <section className="border-t border-[#E4E4E7] py-16 dark:border-zinc-800">
-        <div className="mx-auto max-w-4xl px-4 sm:px-6">
-          <h2 className="text-2xl font-semibold tracking-tight">Frequently asked questions</h2>
-          <div className="mt-6 space-y-4">
-            {[
-              { q: 'Does ExtractMe send my documents to external AI APIs?', a: 'No. All OCR, rule-based matching, and optional Ollama local LLM inference run strictly on your own infrastructure.' },
-              { q: 'What happens if Ollama is not installed or running?', a: 'ExtractMe continues operating seamlessly using direct PDF/DOCX text extraction, Tesseract OCR, RapidFuzz label matching, and regex extraction.' },
-              { q: 'Can I verify where an extracted spreadsheet value came from?', a: 'Yes. Clicking any cell in the spreadsheet workspace opens the original document page and displays the raw source text and bounding-box evidence.' },
-            ].map((item) => (
-              <div key={item.q} className="rounded-lg border border-[#E4E4E7] bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-                <h3 className="text-sm font-semibold">{item.q}</h3>
-                <p className="mt-1 text-xs leading-relaxed text-[#71717A] dark:text-zinc-400">{item.a}</p>
+          {/* Capabilities & Privacy */}
+          <Land i={3} className="cb-pane p-6 sm:p-8" label="Capabilities and privacy">
+            <div id="features" className="grid gap-6 lg:grid-cols-2">
+              <div>
+                <h2 className="text-base font-bold">Built for Real-World Documents</h2>
+                <p className="cb-muted mt-1 text-xs leading-relaxed">
+                  Includes adaptive image restoration (deskew, CLAHE, shadow removal), multi-pass Tesseract OCR,
+                  handwritten line segmentation, and optional local Ollama integration.
+                </p>
+                <div className="mt-4 flex flex-wrap gap-2 text-[11px] font-semibold">
+                  <span className="cb-well rounded-full px-3 py-1">PDF.js Spatial Layout</span>
+                  <span className="cb-well rounded-full px-3 py-1">Tesseract.js (eng + hin)</span>
+                  <span className="cb-well rounded-full px-3 py-1">Optional Local Ollama</span>
+                  <span className="cb-well rounded-full px-3 py-1">Cross-Language Queries</span>
+                </div>
               </div>
-            ))}
-          </div>
-        </div>
-      </section>
 
-      {/* Footer */}
-      <footer className="border-t border-[#E4E4E7] bg-white py-8 text-xs text-[#71717A] dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 sm:flex-row sm:px-6">
+              <div id="privacy" className="rounded-2xl bg-[var(--cb-glass-2)] p-5">
+                <div className="flex items-center gap-2 text-sm font-bold">
+                  <Cpu size={16} /> Privacy-First Architecture
+                </div>
+                <p className="cb-muted mt-1.5 text-xs leading-relaxed">
+                  No mandatory accounts, no usage credits, no external AI APIs, and no document retention. Everything runs
+                  in your browser RAM or your own Docker host.
+                </p>
+                <div className="mt-4">
+                  <Link
+                    to="/workspace"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--cb-pill)] px-4 text-xs font-semibold text-[var(--cb-on-pill)]"
+                  >
+                    Start Extracting Now <ArrowRight size={13} />
+                  </Link>
+                </div>
+              </div>
+            </div>
+          </Land>
+        </main>
+
+        {/* Footer Watermark */}
+        <footer className="cb-muted mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--cb-line)] pt-4 text-[11px]">
           <div className="flex items-center gap-2">
-            <ExtractMeLogo className="w-5 h-5" />
-            <span className="font-medium text-[#18181B] dark:text-zinc-200">ExtractMe</span>
-            <span>— Any document. Meaningful data.</span>
+            <Globe size={12} />
+            <span>ExtractMe · Any document. Meaningful data.</span>
           </div>
-          <div className="flex items-center gap-6">
-            <a href="/api/docs" target="_blank" rel="noreferrer" className="hover:text-[#18181B] dark:hover:text-white">API Docs</a>
-            <Link to="/login" className="hover:text-[#18181B] dark:hover:text-white">Sign in</Link>
-            <Link to="/register" className="hover:text-[#18181B] dark:hover:text-white">Get started</Link>
+          <div>
+            Dev by <strong>Azrotix Media</strong> · Visit{' '}
+            <a href="https://azrotixmedia.in" target="_blank" rel="noreferrer" className="underline hover:text-[var(--cb-text)]">
+              azrotixmedia.in
+            </a>{' '}
+            for more details
           </div>
-        </div>
-      </footer>
+        </footer>
+      </div>
     </div>
   );
 };
