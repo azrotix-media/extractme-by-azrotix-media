@@ -1,0 +1,16 @@
+{
+  "name": "DocGrid — Document Intelligence",
+  "short_name": "DocGrid",
+  "description": "Free, privacy-first, open-source document to spreadsheet extraction utility.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8F9FB",
+  "theme_color": "#166534",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

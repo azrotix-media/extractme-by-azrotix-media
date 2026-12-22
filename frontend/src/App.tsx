@@ -2,15 +2,24 @@ import React from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './hooks/useAuth';
+import { ToastProvider } from './components/Toast';
+import { BrowserSessionProvider } from './context/BrowserSessionContext';
+import { PublicShellLayout } from './layouts/PublicShellLayout';
+import { WorkspacePage } from './pages/public/WorkspacePage';
+import { SpreadsheetPage } from './pages/public/SpreadsheetPage';
+import { DocumentsPage } from './pages/public/DocumentsPage';
+import { TemplatesPage } from './pages/public/TemplatesPage';
+import { ExportCenterPage } from './pages/public/ExportCenterPage';
+import { ModelsPage } from './pages/public/ModelsPage';
+import { DownloadsPage } from './pages/public/DownloadsPage';
 import { LandingPage } from './pages/LandingPage';
-import { PublicWorkspacePage } from './pages/PublicWorkspacePage';
 import { LoginPage, OnboardingPage, RegisterPage } from './pages/AuthPages';
 import { AppLayout } from './layouts/AppLayout';
 import { OverviewPage } from './pages/OverviewPage';
 import { NewExtractionPage } from './pages/NewExtractionPage';
-import { DocumentsPage } from './pages/DocumentsPage';
+import { DocumentsPage as ServerDocumentsPage } from './pages/DocumentsPage';
 import { SpreadsheetWorkspacePage } from './pages/SpreadsheetWorkspacePage';
-import { BatchHistoryPage, ReviewQueuePage, TemplatesPage, WorkspacesPage } from './pages/WorkspacePages';
+import { BatchHistoryPage, ReviewQueuePage, TemplatesPage as ServerTemplatesPage, WorkspacesPage } from './pages/WorkspacePages';
 import { AdminPage, AnalyticsPage, ApiAccessPage, SettingsPage } from './pages/SystemPages';
 
 const queryClient = new QueryClient({
@@ -37,43 +46,58 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route path="/" element={<PublicWorkspacePage />} />
-            <Route path="/about" element={<LandingPage />} />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
-            <Route
-              path="/onboarding"
-              element={
-                <ProtectedRoute>
-                  <OnboardingPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/app"
-              element={
-                <ProtectedRoute>
-                  <AppLayout />
-                </ProtectedRoute>
-              }
-            >
-              <Route index element={<OverviewPage />} />
-              <Route path="new-extraction" element={<NewExtractionPage />} />
-              <Route path="documents" element={<DocumentsPage />} />
-              <Route path="workspaces" element={<WorkspacesPage />} />
-              <Route path="templates" element={<TemplatesPage />} />
-              <Route path="batches" element={<BatchHistoryPage />} />
-              <Route path="review-queue" element={<ReviewQueuePage />} />
-              <Route path="spreadsheet/:batchId" element={<SpreadsheetWorkspacePage />} />
-              <Route path="analytics" element={<AnalyticsPage />} />
-              <Route path="api-access" element={<ApiAccessPage />} />
-              <Route path="settings" element={<SettingsPage />} />
-              <Route path="admin" element={<AdminPage />} />
-            </Route>
-          </Routes>
-        </BrowserRouter>
+        <ToastProvider>
+          <BrowserSessionProvider>
+            <BrowserRouter>
+              <Routes>
+                {/* Zero-auth, browser-first multi-page public utility */}
+                <Route element={<PublicShellLayout />}>
+                  <Route path="/" element={<WorkspacePage />} />
+                  <Route path="/spreadsheet" element={<SpreadsheetPage />} />
+                  <Route path="/documents" element={<DocumentsPage />} />
+                  <Route path="/templates" element={<TemplatesPage />} />
+                  <Route path="/exports" element={<ExportCenterPage />} />
+                  <Route path="/models" element={<ModelsPage />} />
+                  <Route path="/downloads" element={<DownloadsPage />} />
+                </Route>
+                <Route path="/about" element={<LandingPage />} />
+
+                {/* Optional Self-Hosted Server Mode */}
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/register" element={<RegisterPage />} />
+                <Route
+                  path="/onboarding"
+                  element={
+                    <ProtectedRoute>
+                      <OnboardingPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/app"
+                  element={
+                    <ProtectedRoute>
+                      <AppLayout />
+                    </ProtectedRoute>
+                  }
+                >
+                  <Route index element={<OverviewPage />} />
+                  <Route path="new-extraction" element={<NewExtractionPage />} />
+                  <Route path="documents" element={<ServerDocumentsPage />} />
+                  <Route path="workspaces" element={<WorkspacesPage />} />
+                  <Route path="templates" element={<ServerTemplatesPage />} />
+                  <Route path="batches" element={<BatchHistoryPage />} />
+                  <Route path="review-queue" element={<ReviewQueuePage />} />
+                  <Route path="spreadsheet/:batchId" element={<SpreadsheetWorkspacePage />} />
+                  <Route path="analytics" element={<AnalyticsPage />} />
+                  <Route path="api-access" element={<ApiAccessPage />} />
+                  <Route path="settings" element={<SettingsPage />} />
+                  <Route path="admin" element={<AdminPage />} />
+                </Route>
+              </Routes>
+            </BrowserRouter>
+          </BrowserSessionProvider>
+        </ToastProvider>
       </AuthProvider>
     </QueryClientProvider>
   );

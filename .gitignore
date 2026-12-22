@@ -17,6 +17,7 @@ frontend/.vite/
 
 # Databases & Storage
 *.db
+*.db-*
 *.sqlite
 *.sqlite3
 storage/uploads/*
