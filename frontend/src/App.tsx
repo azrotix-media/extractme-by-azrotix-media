@@ -4,14 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { ToastProvider } from './components/Toast';
 import { BrowserSessionProvider } from './context/BrowserSessionContext';
-import { PublicShellLayout } from './layouts/PublicShellLayout';
-import { WorkspacePage } from './pages/public/WorkspacePage';
-import { SpreadsheetPage } from './pages/public/SpreadsheetPage';
-import { DocumentsPage } from './pages/public/DocumentsPage';
-import { TemplatesPage } from './pages/public/TemplatesPage';
-import { ExportCenterPage } from './pages/public/ExportCenterPage';
-import { ModelsPage } from './pages/public/ModelsPage';
-import { DownloadsPage } from './pages/public/DownloadsPage';
+import { ExtractMeApp } from './pages/ExtractMeApp';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage, OnboardingPage, RegisterPage } from './pages/AuthPages';
 import { AppLayout } from './layouts/AppLayout';
@@ -50,18 +43,16 @@ export function App() {
           <BrowserSessionProvider>
             <BrowserRouter>
               <Routes>
-                {/* Public Home & Browser-first multi-page utility */}
-                <Route path="/" element={<LandingPage />} />
-                <Route path="/about" element={<Navigate to="/" replace />} />
-                <Route element={<PublicShellLayout />}>
-                  <Route path="/workspace" element={<WorkspacePage />} />
-                  <Route path="/spreadsheet" element={<SpreadsheetPage />} />
-                  <Route path="/documents" element={<DocumentsPage />} />
-                  <Route path="/templates" element={<TemplatesPage />} />
-                  <Route path="/exports" element={<ExportCenterPage />} />
-                  <Route path="/models" element={<ModelsPage />} />
-                  <Route path="/downloads" element={<DownloadsPage />} />
-                </Route>
+                {/* Public Home & Corbel Workspace Utility */}
+                <Route path="/" element={<ExtractMeApp initialTab="overview" />} />
+                <Route path="/about" element={<LandingPage />} />
+                <Route path="/workspace" element={<ExtractMeApp initialTab="overview" />} />
+                <Route path="/documents" element={<ExtractMeApp initialTab="documents" />} />
+                <Route path="/spreadsheet" element={<ExtractMeApp initialTab="results" />} />
+                <Route path="/templates" element={<ExtractMeApp initialTab="extraction" />} />
+                <Route path="/exports" element={<ExtractMeApp initialTab="downloads" />} />
+                <Route path="/models" element={<ExtractMeApp initialTab="downloads" />} />
+                <Route path="/downloads" element={<ExtractMeApp initialTab="downloads" />} />
 
                 {/* Optional Self-Hosted Server Mode */}
                 <Route path="/login" element={<LoginPage />} />
