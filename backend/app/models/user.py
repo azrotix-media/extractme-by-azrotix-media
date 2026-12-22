@@ -40,7 +40,7 @@ class User(Base):
     last_login_at = Column(DateTime(timezone=True), nullable=True)
 
     sessions = relationship("Session", back_populates="user", cascade="all, delete-orphan")
-    memberships = relationship("WorkspaceMember", back_populates="user", cascade="all, delete-orphan")
+    memberships = relationship("WorkspaceMember", foreign_keys="WorkspaceMember.user_id", back_populates="user", cascade="all, delete-orphan")
     api_keys = relationship("APIKey", back_populates="user", cascade="all, delete-orphan")
 
 
