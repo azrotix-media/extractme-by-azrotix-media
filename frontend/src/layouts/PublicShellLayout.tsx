@@ -43,14 +43,14 @@ export const PublicShellLayout: React.FC = () => {
   const location = useLocation();
 
   const navItems = [
-    { to: '/', label: t.navWorkspace, icon: Sparkles, end: true },
+    { to: '/workspace', label: t.navWorkspace, icon: Sparkles },
     { to: '/spreadsheet', label: t.navSpreadsheet, icon: FileSpreadsheet, badge: rows.length || undefined },
     { to: '/documents', label: t.navDocuments, icon: FileText, badge: docs.length || undefined },
     { to: '/templates', label: t.navTemplates, icon: LayoutTemplate },
     { to: '/exports', label: t.navExports, icon: Download },
     { to: '/models', label: t.navModels, icon: Cpu },
     { to: '/downloads', label: t.navDownloads, icon: HardDriveDownload },
-    { to: '/about', label: t.navAbout, icon: Info },
+    { to: '/', label: t.navAbout, icon: Info, end: true },
   ];
 
   // Global keyboard shortcuts: Ctrl+K for command menu, ? for shortcuts

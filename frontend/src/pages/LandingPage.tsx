@@ -172,21 +172,21 @@ export const LandingPage: React.FC = () => {
                 to="/app"
                 className="rounded-md bg-[#166534] px-3.5 py-1.5 text-sm font-medium text-white hover:bg-[#14532D]"
               >
-                Open Workspace
+                Open Server App
               </Link>
             ) : (
               <>
+                <Link
+                  to="/workspace"
+                  className="rounded-md bg-[#166534] px-3.5 py-1.5 text-sm font-medium text-white hover:bg-[#14532D]"
+                >
+                  Open Workspace
+                </Link>
                 <Link
                   to="/login"
                   className="rounded-md px-3 py-1.5 text-sm font-medium text-[#18181B] hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-800"
                 >
                   Sign in
-                </Link>
-                <Link
-                  to="/register"
-                  className="rounded-md bg-[#166534] px-3.5 py-1.5 text-sm font-medium text-white hover:bg-[#14532D]"
-                >
-                  Get started
                 </Link>
               </>
             )}
@@ -210,7 +210,7 @@ export const LandingPage: React.FC = () => {
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <Link
-                to="/"
+                to="/workspace"
                 className="inline-flex items-center gap-2 rounded-md bg-[#166534] px-5 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-[#14532D]"
               >
                 Open Browser Workspace

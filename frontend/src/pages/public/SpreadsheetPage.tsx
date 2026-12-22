@@ -95,7 +95,7 @@ export const SpreadsheetPage: React.FC = () => {
           Upload documents or load synthetic samples in the Workspace and click Extract to populate this grid.
         </p>
         <Link
-          to="/"
+          to="/workspace"
           className="dg-btn mt-4 inline-flex items-center gap-1.5 rounded-md bg-[#166534] px-4 py-2 text-xs font-medium text-white hover:bg-[#14532D]"
         >
           Go to Workspace

@@ -50,9 +50,11 @@ export function App() {
           <BrowserSessionProvider>
             <BrowserRouter>
               <Routes>
-                {/* Zero-auth, browser-first multi-page public utility */}
+                {/* Public Home & Browser-first multi-page utility */}
+                <Route path="/" element={<LandingPage />} />
+                <Route path="/about" element={<Navigate to="/" replace />} />
                 <Route element={<PublicShellLayout />}>
-                  <Route path="/" element={<WorkspacePage />} />
+                  <Route path="/workspace" element={<WorkspacePage />} />
                   <Route path="/spreadsheet" element={<SpreadsheetPage />} />
                   <Route path="/documents" element={<DocumentsPage />} />
                   <Route path="/templates" element={<TemplatesPage />} />
@@ -60,7 +62,6 @@ export function App() {
                   <Route path="/models" element={<ModelsPage />} />
                   <Route path="/downloads" element={<DownloadsPage />} />
                 </Route>
-                <Route path="/about" element={<LandingPage />} />
 
                 {/* Optional Self-Hosted Server Mode */}
                 <Route path="/login" element={<LoginPage />} />

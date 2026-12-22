@@ -22,7 +22,7 @@ export const DocumentsPage: React.FC = () => {
           </p>
         </div>
         <Link
-          to="/"
+          to="/workspace"
           className="dg-btn rounded-md bg-[#166534] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#14532D]"
         >
           Add Documents

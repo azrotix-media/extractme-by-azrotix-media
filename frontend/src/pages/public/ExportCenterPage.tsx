@@ -138,7 +138,7 @@ export const ExportCenterPage: React.FC = () => {
         <FileSpreadsheet className="mx-auto h-8 w-8 text-[#71717A]" />
         <h1 className="mt-3 text-base font-semibold">Nothing to Export Yet</h1>
         <p className="mt-1 text-xs text-[#71717A]">Extract documents in the Workspace first to generate XLSX, CSV, or JSON files locally.</p>
-        <Link to="/" className="dg-btn mt-4 inline-block rounded-md bg-[#166534] px-4 py-2 text-xs font-medium text-white">
+        <Link to="/workspace" className="dg-btn mt-4 inline-block rounded-md bg-[#166534] px-4 py-2 text-xs font-medium text-white">
           Go to Workspace
         </Link>
       </div>

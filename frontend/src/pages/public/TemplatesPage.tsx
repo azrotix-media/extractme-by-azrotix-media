@@ -89,7 +89,7 @@ export const TemplatesPage: React.FC = () => {
               <button
                 onClick={() => {
                   applyTemplate(tpl);
-                  navigate('/');
+                  navigate('/workspace');
                 }}
                 className="inline-flex items-center gap-1 font-medium text-[#166534] hover:underline dark:text-emerald-400"
               >
