@@ -44,8 +44,8 @@ export function App() {
             <BrowserRouter>
               <Routes>
                 {/* Public Home & Corbel Workspace Utility */}
-                <Route path="/" element={<ExtractMeApp initialTab="overview" />} />
-                <Route path="/about" element={<LandingPage />} />
+                <Route path="/" element={<LandingPage />} />
+                <Route path="/about" element={<Navigate to="/" replace />} />
                 <Route path="/workspace" element={<ExtractMeApp initialTab="overview" />} />
                 <Route path="/documents" element={<ExtractMeApp initialTab="documents" />} />
                 <Route path="/spreadsheet" element={<ExtractMeApp initialTab="results" />} />

@@ -1762,9 +1762,9 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                     <a href="https://azrotixmedia.in" target="_blank" rel="noreferrer" className="underline">
                       azrotixmedia.in
                     </a>{' '}
-                    or view the{' '}
-                    <a href="/about" className="underline">
-                      About page
+                    or return to the{' '}
+                    <a href="/" className="underline">
+                      Home page
                     </a>
                     .
                   </p>
