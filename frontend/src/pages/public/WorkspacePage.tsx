@@ -26,6 +26,8 @@ export const WorkspacePage: React.FC = () => {
   const {
     docs,
     discoveredFields,
+    uncertainFields,
+    rejectedCandidates,
     rows,
     mode,
     setMode,
@@ -62,6 +64,7 @@ export const WorkspacePage: React.FC = () => {
   // Merge dialog
   const [mergeOpen, setMergeOpen] = useState(false);
   const [mergeName, setMergeName] = useState('');
+  const [showDebug, setShowDebug] = useState(false);
 
   const categories = useMemo(() => {
     const cats = new Set(discoveredFields.map((f) => f.category));
@@ -434,6 +437,53 @@ export const WorkspacePage: React.FC = () => {
               <CheckCircle2 className="h-4 w-4" />
               Start Extraction ({selectedCount} {selectedCount === 1 ? 'field' : 'fields'})
             </button>
+          </div>
+
+          <div className="flex justify-end pt-1">
+            <button
+              onClick={() => setShowDebug((v) => !v)}
+              className="text-[11px] text-[#71717A] hover:text-[#18181B] underline dark:hover:text-zinc-200"
+            >
+              {showDebug ? 'Hide Developer Debug Trace' : 'Show Developer Debug Trace (Local Only)'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Developer Debugging Panel (Local Only) */}
+      {showDebug && docs.length > 0 && (
+        <div className="rounded-lg border border-[#E4E4E7] bg-white p-4 text-xs space-y-3 dark:border-zinc-800 dark:bg-zinc-900">
+          <div className="font-semibold">Developer Debugging Trace (100% Local)</div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            <div>
+              <div className="font-medium text-[#71717A] mb-1">
+                Rejected Candidates ({rejectedCandidates.length})
+              </div>
+              <div className="max-h-40 overflow-y-auto rounded border border-[#E4E4E7] bg-[#F8F9FB] p-2 font-mono text-[11px] space-y-1 dark:border-zinc-800 dark:bg-zinc-950">
+                {rejectedCandidates.length === 0 ? (
+                  <span className="text-[#71717A]">None</span>
+                ) : (
+                  rejectedCandidates.map((r, i) => (
+                    <div key={i}>
+                      <span className="text-[#DC2626]">{r.reason}</span>: &quot;{r.label}&quot; ({r.sourceDoc})
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            <div>
+              <div className="font-medium text-[#71717A] mb-1">
+                Uncertain Candidates ({uncertainFields.length}) &amp; Spatial Lines (Doc 1)
+              </div>
+              <div className="max-h-40 overflow-y-auto rounded border border-[#E4E4E7] bg-[#F8F9FB] p-2 font-mono text-[11px] space-y-1 dark:border-zinc-800 dark:bg-zinc-950">
+                {docs[0]?.pages[0]?.lines?.slice(0, 12).map((ln, i) => (
+                  <div key={i} className="truncate">
+                    [{ln.columns.length} col(s)] {ln.text}
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       )}

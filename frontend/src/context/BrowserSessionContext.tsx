@@ -9,6 +9,7 @@ import {
   discoverFieldsFromDocuments,
   extractZipInBrowser,
   type DiscoveredField,
+  type RejectedCandidate,
 } from '../engine/fieldDiscovery';
 import { detectBrowserCapabilities, type ProcessingMode, type ProviderCapabilities } from '../engine/aiProviders';
 import { useToast } from '../components/Toast';
@@ -92,6 +93,8 @@ export interface ProcessingState {
 interface BrowserSessionContextValue {
   docs: BrowserDocument[];
   discoveredFields: DiscoveredField[];
+  uncertainFields: DiscoveredField[];
+  rejectedCandidates: RejectedCandidate[];
   setDiscoveredFields: React.Dispatch<React.SetStateAction<DiscoveredField[]>>;
   fields: SchemaFieldDef[];
   setFields: React.Dispatch<React.SetStateAction<SchemaFieldDef[]>>;
@@ -138,6 +141,8 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
   const { notify } = useToast();
   const [docs, setDocs] = useState<BrowserDocument[]>([]);
   const [discoveredFields, setDiscoveredFields] = useState<DiscoveredField[]>([]);
+  const [uncertainFields, setUncertainFields] = useState<DiscoveredField[]>([]);
+  const [rejectedCandidates, setRejectedCandidates] = useState<RejectedCandidate[]>([]);
   const [fields, setFields] = useState<SchemaFieldDef[]>([]);
   const [rows, setRows] = useState<BrowserExtractedRow[]>([]);
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
@@ -174,8 +179,10 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
   const runDiscovery = (exhaustive?: boolean, docsOverride?: BrowserDocument[]) => {
     const targetDocs = docsOverride || docs;
     if (!targetDocs.length) return;
-    const { fields: discovered } = discoverFieldsFromDocuments(targetDocs, { exhaustive });
+    const { fields: discovered, uncertainFields: uncertain, rejectedCandidates: rejected } = discoverFieldsFromDocuments(targetDocs, { exhaustive });
     setDiscoveredFields(discovered);
+    setUncertainFields(uncertain);
+    setRejectedCandidates(rejected);
     notify('success', `Discovered ${discovered.length} field(s) across ${targetDocs.length} document(s)`);
   };
 
@@ -490,6 +497,8 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
   const clearAllData = () => {
     setDocs([]);
     setDiscoveredFields([]);
+    setUncertainFields([]);
+    setRejectedCandidates([]);
     setFields([]);
     setRows([]);
     setSelectedRowIds([]);
@@ -541,6 +550,8 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
       value={{
         docs,
         discoveredFields,
+        uncertainFields,
+        rejectedCandidates,
         setDiscoveredFields,
         fields,
         setFields,

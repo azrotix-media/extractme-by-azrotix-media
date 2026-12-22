@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import type { SchemaFieldDef } from '../types';
-import type { BrowserDocument } from './browserExtractor';
+import { reconstructLinesFromText, type BrowserDocument } from './browserExtractor';
 
 export interface DiscoveredField {
   id: string;
@@ -19,6 +19,12 @@ export interface DiscoveredField {
   selected: boolean;
 }
 
+export interface RejectedCandidate {
+  label: string;
+  reason: string;
+  sourceDoc: string;
+}
+
 const SUPPORTED_EXTS = new Set(['pdf', 'png', 'jpg', 'jpeg', 'webp', 'bmp', 'docx', 'txt']);
 const MAX_ZIP_FILES = 500;
 const MAX_ZIP_UNCOMPRESSED_BYTES = 200 * 1024 * 1024;
@@ -35,7 +41,6 @@ export async function extractZipInBrowser(zipFile: File): Promise<File[]> {
   const extracted: File[] = [];
 
   for (const entry of entries) {
-    // Path traversal protection
     if (entry.name.includes('..') || entry.name.startsWith('/') || /^[a-zA-Z]:/.test(entry.name)) {
       throw new Error(`Unsafe path detected in ZIP archive: ${entry.name}`);
     }
@@ -102,7 +107,6 @@ function inferDataType(label: string, samples: string[]): SchemaFieldDef['data_t
   return 'text';
 }
 
-// Conflict guard: pairs of tokens that must NEVER be merged together
 const CONFLICT_PAIRS: [string, string][] = [
   ['total', 'obtained'],
   ['total', 'subtotal'],
@@ -138,6 +142,8 @@ const SYNONYM_MAP: Record<string, string> = {
   company: 'vendor',
 };
 
+const BOILERPLATE_RE = /^(page\s+\d+(\s+of\s+\d+)?|confidential|all\s+rights\s+reserved|generated\s+on|copyright|note|disclaimer|thank\s+you|step\s+\d+)$/i;
+
 function canonicalTokens(label: string): string[] {
   return label
     .toLowerCase()
@@ -155,27 +161,37 @@ function areLabelsSemanticallyEquivalent(a: string, b: string): boolean {
   const setA = new Set(ta);
   const setB = new Set(tb);
 
-  // Never merge conflicting meanings (e.g. Total Marks vs Obtained Marks)
   for (const [x, y] of CONFLICT_PAIRS) {
     if ((setA.has(x) && setB.has(y)) || (setA.has(y) && setB.has(x))) {
       return false;
     }
   }
 
-  const keyA = ta.join('_');
-  const keyB = tb.join('_');
-  if (keyA === keyB) return true;
-
-  // Jaccard token overlap >= 0.75
+  if (ta.join('_') === tb.join('_')) return true;
   const inter = [...setA].filter((t) => setB.has(t)).length;
   const union = new Set([...setA, ...setB]).size;
   return union > 0 && inter / union >= 0.75;
 }
 
+function validateCandidateLabel(label: string, value: string): { ok: boolean; reason: string } {
+  if (!label || label.length < 2 || label.length > 48) return { ok: false, reason: 'label_length_out_of_bounds' };
+  if (label.split(/\s+/).length > 5) return { ok: false, reason: 'too_many_words_prose' };
+  if (BOILERPLATE_RE.test(label)) return { ok: false, reason: 'boilerplate_or_page_number' };
+  if (/^\d+([./-]\d+)*$/.test(label)) return { ok: false, reason: 'standalone_number' };
+  if (!/[A-Za-z]{2,}/.test(label)) return { ok: false, reason: 'no_alphabetic_word' };
+  if (value.length > 160) return { ok: false, reason: 'value_too_long_paragraph' };
+  return { ok: true, reason: 'ok' };
+}
+
 export function discoverFieldsFromDocuments(
   docs: BrowserDocument[],
   options: { exhaustive?: boolean; sampleLimit?: number } = {}
-): { fields: DiscoveredField[]; analyzedDocs: BrowserDocument[] } {
+): {
+  fields: DiscoveredField[];
+  uncertainFields: DiscoveredField[];
+  rejectedCandidates: RejectedCandidate[];
+  analyzedDocs: BrowserDocument[];
+} {
   const exhaustive = options.exhaustive ?? docs.length <= 20;
   const sampleLimit = options.sampleLimit ?? 15;
   const targetDocs = exhaustive ? docs : docs.slice(0, sampleLimit);
@@ -189,16 +205,29 @@ export function discoverFieldsFromDocuments(
     docNames: Set<string>;
     categories: Record<string, number>;
     confidences: number[];
+    structScores: number[];
   }
 
   const clusters: RawCluster[] = [];
+  const rejectedCandidates: RejectedCandidate[] = [];
 
-  const registerCandidate = (label: string, value: string, doc: BrowserDocument, category: string, conf: number) => {
+  const registerCandidate = (
+    label: string,
+    value: string,
+    doc: BrowserDocument,
+    category: string,
+    conf: number,
+    structBonus: number
+  ) => {
     const cleanLabel = label.replace(/\s+/g, ' ').trim();
     const cleanVal = value.trim();
-    if (!cleanLabel || cleanLabel.length < 2 || cleanLabel.length > 50 || !cleanVal) return;
-    // Skip noisy sentence-like keys
-    if (cleanLabel.split(' ').length > 5) return;
+    const check = validateCandidateLabel(cleanLabel, cleanVal);
+    if (!check.ok) {
+      if (rejectedCandidates.length < 100) {
+        rejectedCandidates.push({ label: cleanLabel.slice(0, 60), reason: check.reason, sourceDoc: doc.filename });
+      }
+      return;
+    }
 
     let matched = clusters.find((c) => areLabelsSemanticallyEquivalent(c.displayName, cleanLabel));
     if (!matched) {
@@ -210,6 +239,7 @@ export function discoverFieldsFromDocuments(
         docNames: new Set(),
         categories: {},
         confidences: [],
+        structScores: [],
       };
       clusters.push(matched);
     } else {
@@ -220,6 +250,7 @@ export function discoverFieldsFromDocuments(
     matched.docNames.add(doc.filename);
     matched.categories[category] = (matched.categories[category] || 0) + 1;
     matched.confidences.push(conf);
+    matched.structScores.push(structBonus);
     if (matched.samples.length < 4 && !matched.samples.includes(cleanVal)) {
       matched.samples.push(cleanVal.slice(0, 80));
     }
@@ -230,25 +261,32 @@ export function discoverFieldsFromDocuments(
     doc.category = cat;
 
     for (const page of doc.pages) {
-      const lines = page.text
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean);
+      const lines = page.lines?.length ? page.lines : reconstructLinesFromText(page.text);
 
-      for (const line of lines) {
-        // 1. Key-value pairs: Label: Value, Label - Value, Label = Value
-        const kv = line.match(/^([A-Za-z][A-Za-z0-9\s./#&()-]{1,48}?)\s*[:=\-]\s*(.+)$/);
+      for (const lineObj of lines) {
+        const line = lineObj.text;
+
+        const kv = line.match(/^([A-Za-z][A-Za-z0-9\s./#&()-]{1,48}?)\s*[:=]\s*(.+)$/);
         if (kv) {
-          registerCandidate(kv[1], kv[2], doc, cat, page.meanConfidence);
+          registerCandidate(kv[1], kv[2], doc, cat, page.meanConfidence, 92);
           continue;
         }
 
-        // 2. Pipe-delimited table header detection
+        if (lineObj.columns.length >= 2) {
+          for (let c = 0; c < lineObj.columns.length - 1; c++) {
+            const leftCol = lineObj.columns[c].replace(/[:-]+$/, '').trim();
+            const rightCol = lineObj.columns[c + 1].trim();
+            if (/^[A-Za-z]/.test(leftCol)) {
+              registerCandidate(leftCol, rightCol, doc, cat, page.meanConfidence, 84);
+            }
+          }
+        }
+
         if (line.includes('|')) {
           const cells = line.split('|').map((c) => c.trim()).filter(Boolean);
           if (cells.length >= 2 && cells.length <= 8 && cells.every((c) => c.length < 30 && /^[A-Za-z]/.test(c))) {
             for (const h of cells) {
-              registerCandidate(h, '(Table Column)', doc, cat, 80);
+              registerCandidate(h, '(Table Column)', doc, cat, 82, 78);
             }
           }
         }
@@ -257,46 +295,46 @@ export function discoverFieldsFromDocuments(
   }
 
   const totalAnalyzed = Math.max(1, targetDocs.length);
-  const discovered: DiscoveredField[] = clusters
-    .map((c) => {
-      const topCat = Object.entries(c.categories).sort((a, b) => b[1] - a[1])[0]?.[0] || 'general_document';
-      const key = c.displayName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'field';
-      const docCount = c.docIds.size;
-      const coveragePct = Math.round((docCount / totalAnalyzed) * 100);
-      const avgConf = c.confidences.length
-        ? Math.round(c.confidences.reduce((a, b) => a + b, 0) / c.confidences.length)
-        : 75;
-
-      return {
-        id: crypto.randomUUID(),
-        key,
-        displayName: c.displayName,
-        originalLabels: Array.from(c.originalLabels),
-        dataType: inferDataType(c.displayName, c.samples),
-        documentCount: docCount,
-        totalAnalyzed,
-        coveragePct,
-        isEstimatedCoverage: isEstimated,
-        sampleValues: c.samples,
-        confidence: avgConf,
-        sourceDocs: Array.from(c.docNames),
-        category: topCat,
-        selected: coveragePct >= 30 || totalAnalyzed <= 3,
-      };
-    })
-    .sort((a, b) => b.coveragePct - a.coveragePct || b.confidence - a.confidence);
-
-  // Deduplicate keys if two distinct fields collided on snake_case
   const usedKeys = new Set<string>();
-  for (const f of discovered) {
-    let candidate = f.key;
+  const fields: DiscoveredField[] = [];
+  const uncertainFields: DiscoveredField[] = [];
+
+  for (const c of clusters) {
+    const topCat = Object.entries(c.categories).sort((a, b) => b[1] - a[1])[0]?.[0] || 'general_document';
+    const baseKey = c.displayName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'field';
+    let key = baseKey;
     let idx = 2;
-    while (usedKeys.has(candidate)) {
-      candidate = `${f.key}_${idx++}`;
-    }
-    f.key = candidate;
-    usedKeys.add(candidate);
+    while (usedKeys.has(key)) key = `${baseKey}_${idx++}`;
+    usedKeys.add(key);
+
+    const docCount = c.docIds.size;
+    const coveragePct = Math.round((docCount / totalAnalyzed) * 100);
+    const avgOcr = c.confidences.length ? c.confidences.reduce((a, b) => a + b, 0) / c.confidences.length : 75;
+    const avgStruct = c.structScores.length ? c.structScores.reduce((a, b) => a + b, 0) / c.structScores.length : 70;
+    const recurrenceBonus = Math.min(100, coveragePct + 25);
+    const score = Math.round(avgStruct * 0.45 + avgOcr * 0.35 + recurrenceBonus * 0.2);
+
+    const item: DiscoveredField = {
+      id: crypto.randomUUID(),
+      key,
+      displayName: c.displayName,
+      originalLabels: Array.from(c.originalLabels),
+      dataType: inferDataType(c.displayName, c.samples),
+      documentCount: docCount,
+      totalAnalyzed,
+      coveragePct,
+      isEstimatedCoverage: isEstimated,
+      sampleValues: c.samples,
+      confidence: score,
+      sourceDocs: Array.from(c.docNames),
+      category: topCat,
+      selected: score >= 55 && (coveragePct >= 30 || totalAnalyzed <= 3),
+    };
+
+    if (score >= 55) fields.push(item);
+    else uncertainFields.push(item);
   }
 
-  return { fields: discovered, analyzedDocs: targetDocs };
+  fields.sort((a, b) => b.coveragePct - a.coveragePct || b.confidence - a.confidence);
+  return { fields, uncertainFields, rejectedCandidates, analyzedDocs: targetDocs };
 }

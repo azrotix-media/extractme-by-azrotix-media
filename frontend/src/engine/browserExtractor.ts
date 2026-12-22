@@ -8,9 +8,17 @@ import { extractWithLocalOllama, type ProcessingMode } from './aiProviders';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
+export interface SpatialLine {
+  text: string;
+  columns: string[];
+  x: number;
+  y: number;
+}
+
 export interface BrowserPage {
   pageNumber: number;
   text: string;
+  lines: SpatialLine[];
   previewDataUrl?: string;
   engine: 'direct_text' | 'tesseract_js';
   meanConfidence: number;
@@ -35,9 +43,10 @@ export interface BrowserExtractedCell {
   isEdited: boolean;
   confidence: number | null;
   method: string;
+  matchedAlias?: string | null;
   rawSourceText: string | null;
   pageNumber: number;
-  reviewStatus: 'verified' | 'review_suggested' | 'manual_review_required' | 'missing' | 'approved';
+  reviewStatus: 'verified' | 'review_suggested' | 'manual_review_required' | 'not_present' | 'approved';
 }
 
 export interface BrowserExtractedRow {
@@ -45,6 +54,7 @@ export interface BrowserExtractedRow {
   documentId: string;
   filename: string;
   reviewStatus: 'pending' | 'approved' | 'needs_review';
+  processingMs: number;
   cells: Record<string, BrowserExtractedCell>;
 }
 
@@ -65,6 +75,91 @@ export async function sha256File(file: File): Promise<string> {
   return Array.from(new Uint8Array(hashBuf))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
+}
+
+export function reconstructLinesFromPdfItems(items: any[]): SpatialLine[] {
+  const positioned = items
+    .filter((it) => 'str' in it && String(it.str).trim().length > 0 && Array.isArray(it.transform))
+    .map((it) => ({
+      str: String(it.str),
+      x: Number(it.transform[4] || 0),
+      y: Number(it.transform[5] || 0),
+      w: Number(it.width || String(it.str).length * 5),
+    }));
+
+  if (!positioned.length) return [];
+
+  // PDF Y-axis increases upwards, so sort descending by Y
+  positioned.sort((a, b) => b.y - a.y || a.x - b.x);
+
+  const rawLines: typeof positioned[] = [];
+  for (const item of positioned) {
+    if (!rawLines.length) {
+      rawLines.push([item]);
+      continue;
+    }
+    const lastY = rawLines[rawLines.length - 1][0].y;
+    if (Math.abs(item.y - lastY) <= 4.0) {
+      rawLines[rawLines.length - 1].push(item);
+    } else {
+      rawLines.push([item]);
+    }
+  }
+
+  return rawLines.map((lineItems) => {
+    lineItems.sort((a, b) => a.x - b.x);
+    let fullText = '';
+    const columns: string[] = [];
+    let curCol = '';
+
+    for (let i = 0; i < lineItems.length; i++) {
+      const it = lineItems[i];
+      if (i === 0) {
+        fullText = it.str.trim();
+        curCol = it.str.trim();
+        continue;
+      }
+      const prev = lineItems[i - 1];
+      const gap = it.x - (prev.x + prev.w);
+      const avgChar = Math.max(4, prev.w / Math.max(1, prev.str.length));
+      if (gap > avgChar * 1.9) {
+        if (curCol.trim()) columns.push(curCol.trim());
+        curCol = it.str.trim();
+        fullText += '    ' + it.str.trim();
+      } else {
+        const sep = gap > avgChar * 0.4 ? ' ' : '';
+        curCol += sep + it.str.trim();
+        fullText += sep + it.str.trim();
+      }
+    }
+    if (curCol.trim()) columns.push(curCol.trim());
+
+    return {
+      text: fullText.trim(),
+      columns: columns.length > 1 ? columns : [fullText.trim()],
+      x: Math.round(lineItems[0].x),
+      y: Math.round(lineItems[0].y),
+    };
+  });
+}
+
+export function reconstructLinesFromText(text: string): SpatialLine[] {
+  return text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((line, idx) => {
+      const cols = line
+        .split(/\s{3,}|\t+|\|/)
+        .map((c) => c.trim())
+        .filter(Boolean);
+      return {
+        text: line,
+        columns: cols.length > 1 ? cols : [line],
+        x: 0,
+        y: idx * 20,
+      };
+    });
 }
 
 async function ocrCanvasOrImage(source: string | HTMLCanvasElement, lang = 'eng'): Promise<{ text: string; confidence: number }> {
@@ -98,13 +193,9 @@ export async function parseBrowserDocument(
       onProgress?.(`Reading ${file.name} (page ${i}/${pdf.numPages})...`);
       const page = await pdf.getPage(i);
       const textContent = await page.getTextContent();
-      const rawText = textContent.items
-        .map((it: any) => ('str' in it ? it.str : ''))
-        .join(' ')
-        .replace(/\s{2,}/g, '\n')
-        .trim();
+      const lines = reconstructLinesFromPdfItems(textContent.items as any[]);
+      const rawText = lines.map((l) => l.text).join('\n').trim();
 
-      // Render preview canvas
       const viewport = page.getViewport({ scale: 1.4 });
       const canvas = document.createElement('canvas');
       canvas.width = viewport.width;
@@ -115,10 +206,11 @@ export async function parseBrowserDocument(
       }
       const previewDataUrl = canvas.toDataURL('image/png');
 
-      if (rawText.length >= 25) {
+      if (rawText.length >= 20) {
         pages.push({
           pageNumber: i,
           text: rawText,
+          lines,
           previewDataUrl,
           engine: 'direct_text',
           meanConfidence: 99,
@@ -129,6 +221,7 @@ export async function parseBrowserDocument(
         pages.push({
           pageNumber: i,
           text: ocr.text,
+          lines: reconstructLinesFromText(ocr.text),
           previewDataUrl,
           engine: 'tesseract_js',
           meanConfidence: ocr.confidence,
@@ -146,6 +239,7 @@ export async function parseBrowserDocument(
     pages.push({
       pageNumber: 1,
       text: ocr.text,
+      lines: reconstructLinesFromText(ocr.text),
       previewDataUrl: dataUrl,
       engine: 'tesseract_js',
       meanConfidence: ocr.confidence,
@@ -154,17 +248,20 @@ export async function parseBrowserDocument(
     onProgress?.(`Extracting DOCX text from ${file.name}...`);
     const buf = await file.arrayBuffer();
     const res = await mammoth.extractRawText({ arrayBuffer: buf });
+    const txt = res.value.trim();
     pages.push({
       pageNumber: 1,
-      text: res.value.trim(),
+      text: txt,
+      lines: reconstructLinesFromText(txt),
       engine: 'direct_text',
       meanConfidence: 99,
     });
   } else {
-    const txt = await file.text();
+    const txt = (await file.text()).trim();
     pages.push({
       pageNumber: 1,
-      text: txt.trim(),
+      text: txt,
+      lines: reconstructLinesFromText(txt),
       engine: 'direct_text',
       meanConfidence: 99,
     });
@@ -183,16 +280,95 @@ export async function parseBrowserDocument(
   };
 }
 
-function similarity(a: string, b: string): number {
-  const s1 = a.toLowerCase().trim();
-  const s2 = b.toLowerCase().trim();
+const ABBREV_MAP: Record<string, string> = {
+  reg: 'registration',
+  enrol: 'enrollment',
+  enrolment: 'enrollment',
+  inv: 'invoice',
+  no: 'number',
+  num: 'number',
+  id: 'identifier',
+  dob: 'date of birth',
+  mob: 'mobile',
+  tel: 'telephone',
+  amt: 'amount',
+  pct: 'percentage',
+  qty: 'quantity',
+  cert: 'certificate',
+  dept: 'department',
+  addr: 'address',
+  sem: 'semester',
+};
+
+const ALIAS_GROUPS: string[][] = [
+  ['registration number', 'registration identifier', 'enrollment number', 'roll number', 'registration no', 'reg no'],
+  ['student name', 'candidate name', 'applicant name', 'recipient name', 'person name', 'full name', 'name'],
+  ['vendor name', 'supplier name', 'merchant name', 'company name', 'billed by', 'supplier'],
+  ['invoice number', 'invoice identifier', 'bill number', 'inv no', 'invoice no'],
+  ['phone number', 'mobile number', 'telephone number', 'contact number', 'mobile', 'phone'],
+  ['total amount', 'grand total', 'amount due', 'total payable', 'order total', 'total paid'],
+  ['obtained marks', 'marks obtained', 'secured marks', 'total obtained'],
+  ['total marks', 'maximum marks', 'max marks'],
+];
+
+function normalizeLabel(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function expandAbbrev(s: string): string {
+  return normalizeLabel(s)
+    .split(' ')
+    .filter(Boolean)
+    .map((t) => ABBREV_MAP[t] || t)
+    .join(' ');
+}
+
+function tokenSimilarity(a: string, b: string): number {
+  const s1 = normalizeLabel(a);
+  const s2 = normalizeLabel(b);
+  if (!s1 || !s2) return 0;
   if (s1 === s2) return 100;
-  if (s1.includes(s2) || s2.includes(s1)) return 86;
-  const w1 = new Set(s1.split(/\s+/));
-  const w2 = new Set(s2.split(/\s+/));
+  const w1 = new Set(s1.split(' '));
+  const w2 = new Set(s2.split(' '));
   const inter = [...w1].filter((w) => w2.has(w)).length;
   const union = new Set([...w1, ...w2]).size;
   return union ? Math.round((inter / union) * 100) : 0;
+}
+
+function matchLabelScore(candidate: string, targets: string[]): { score: number; stage: string; alias: string } {
+  const candNorm = normalizeLabel(candidate);
+  const candExp = expandAbbrev(candidate);
+
+  for (const t of targets) {
+    if (candidate.trim().toLowerCase() === t.trim().toLowerCase()) return { score: 100, stage: 'exact', alias: t };
+  }
+  for (const t of targets) {
+    if (candNorm && candNorm === normalizeLabel(t)) return { score: 97, stage: 'normalized', alias: t };
+  }
+  for (const t of targets) {
+    if (candExp && candExp === expandAbbrev(t)) return { score: 94, stage: 'abbreviation', alias: t };
+  }
+  for (const t of targets) {
+    const tExp = expandAbbrev(t);
+    if (ALIAS_GROUPS.some((g) => g.includes(candExp) && g.includes(tExp))) {
+      return { score: 92, stage: 'alias', alias: t };
+    }
+  }
+  let best = 0;
+  let bestT = '';
+  for (const t of targets) {
+    const r = Math.max(tokenSimilarity(candNorm, t), tokenSimilarity(candExp, expandAbbrev(t)));
+    if (r > best) {
+      best = r;
+      bestT = t;
+    }
+  }
+  if (best >= 76) return { score: best, stage: 'fuzzy', alias: bestT };
+  return { score: 0, stage: 'none', alias: '' };
 }
 
 const TYPE_REGEX: Record<string, RegExp> = {
@@ -205,6 +381,31 @@ const TYPE_REGEX: Record<string, RegExp> = {
   currency: /(?:[$€£₹]|USD|INR|EUR|GBP)?\s*-?\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?/,
 };
 
+function contextualSentenceExtract(field: SchemaFieldDef, pages: BrowserPage[]): BrowserExtractedCell | null {
+  const keyNorm = expandAbbrev(`${field.name} ${field.key || ''}`);
+  for (const page of pages) {
+    const m = page.text.match(
+      /\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,3})\s+(?:completed|earned|graduated\s+with|received)\s+(?:his|her|their|a)?\s*(Bachelor[^,\n.]+|Master[^,\n.]+|B\.?Tech|M\.?Tech|B\.?Sc|M\.?Sc|Ph\.?D|MBA|B\.?A|M\.?A)\s+(?:in\s+([A-Za-z\s&]+?))?(?:\s+in\s+(\d{4}))?(?:[.,\n]|$)/
+    );
+    if (m) {
+      const [, person, degree, spec, yr] = m;
+      if (['name', 'person', 'student', 'candidate'].some((k) => keyNorm.includes(k)) && person) {
+        return { value: person.trim(), originalValue: person.trim(), isEdited: false, confidence: 85, method: 'contextual_ner', matchedAlias: 'sentence_subject', rawSourceText: m[0].slice(0, 240), pageNumber: page.pageNumber, reviewStatus: 'review_suggested' };
+      }
+      if (keyNorm.includes('degree') && degree) {
+        return { value: degree.trim(), originalValue: degree.trim(), isEdited: false, confidence: 86, method: 'contextual_ner', matchedAlias: 'degree_phrase', rawSourceText: m[0].slice(0, 240), pageNumber: page.pageNumber, reviewStatus: 'review_suggested' };
+      }
+      if (['special', 'major', 'branch', 'subject'].some((k) => keyNorm.includes(k)) && spec) {
+        return { value: spec.trim(), originalValue: spec.trim(), isEdited: false, confidence: 84, method: 'contextual_ner', matchedAlias: 'specialization_phrase', rawSourceText: m[0].slice(0, 240), pageNumber: page.pageNumber, reviewStatus: 'review_suggested' };
+      }
+      if (['year', 'completion', 'graduat'].some((k) => keyNorm.includes(k)) && yr) {
+        return { value: yr.trim(), originalValue: yr.trim(), isEdited: false, confidence: 88, method: 'contextual_ner', matchedAlias: 'completion_year', rawSourceText: m[0].slice(0, 240), pageNumber: page.pageNumber, reviewStatus: 'review_suggested' };
+      }
+    }
+  }
+  return null;
+}
+
 export async function extractDocumentInBrowser(
   doc: BrowserDocument,
   fields: SchemaFieldDef[],
@@ -212,39 +413,88 @@ export async function extractDocumentInBrowser(
   ollamaUrl = 'http://127.0.0.1:11434',
   ollamaModel = 'qwen2.5:1.5b'
 ): Promise<BrowserExtractedRow> {
+  const t0 = performance.now();
   const cells: Record<string, BrowserExtractedCell> = {};
   const missingFields: SchemaFieldDef[] = [];
 
   for (const f of fields) {
     const key = f.key || f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-    const labels = [f.name, ...(f.alternative_labels || [])];
+    const targets = [f.name, ...(f.alternative_labels || [])];
     let best: BrowserExtractedCell | null = null;
 
     for (const page of doc.pages) {
-      const lines = page.text
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean);
+      const lines = page.lines?.length ? page.lines : reconstructLinesFromText(page.text);
 
       for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        const kv = line.match(/^([^:=\-|]{2,60}?)\s*[:=\-|]\s*(.+)$/);
+        const lineObj = lines[i];
+        const line = lineObj.text;
+
+        // 1. Punctuation KV (Label: Value or Label = Value)
+        const kv = line.match(/^([^:=\-|]{2,60}?)\s*[:=]\s*(.+)$/);
         if (kv) {
           const left = kv[1].trim();
           const right = kv[2].trim();
-          const score = Math.max(...labels.map((l) => similarity(left, l)));
-          if (score >= 72 && right) {
-            const conf = Math.min(99, Math.round(score * 0.55 + page.meanConfidence * 0.45));
+          const m = matchLabelScore(left, targets);
+          if (m.score >= 76 && right) {
+            const conf = Math.min(99, Math.round(m.score * 0.6 + page.meanConfidence * 0.4));
             if (!best || conf > (best.confidence || 0)) {
               best = {
                 value: right,
                 originalValue: right,
                 isEdited: false,
                 confidence: conf,
-                method: score === 100 ? 'direct_rule' : 'fuzzy_label',
+                method: m.stage,
+                matchedAlias: m.alias,
                 rawSourceText: line.slice(0, 300),
                 pageNumber: page.pageNumber,
                 reviewStatus: conf >= 90 ? 'verified' : conf >= 70 ? 'review_suggested' : 'manual_review_required',
+              };
+            }
+          }
+        }
+
+        // 2. Spatial Column KV (Label    Value without colon)
+        if (lineObj.columns.length >= 2) {
+          for (let c = 0; c < lineObj.columns.length - 1; c++) {
+            const leftCol = lineObj.columns[c].replace(/[:-]+$/, '').trim();
+            const rightCol = lineObj.columns[c + 1].trim();
+            const m = matchLabelScore(leftCol, targets);
+            if (m.score >= 78 && rightCol) {
+              const conf = Math.min(97, Math.round(m.score * 0.58 + page.meanConfidence * 0.4));
+              if (!best || conf > (best.confidence || 0)) {
+                best = {
+                  value: rightCol,
+                  originalValue: rightCol,
+                  isEdited: false,
+                  confidence: conf,
+                  method: `spatial_${m.stage}`,
+                  matchedAlias: m.alias,
+                  rawSourceText: `${leftCol} | ${rightCol}`.slice(0, 300),
+                  pageNumber: page.pageNumber,
+                  reviewStatus: conf >= 90 ? 'verified' : conf >= 70 ? 'review_suggested' : 'manual_review_required',
+                };
+              }
+            }
+          }
+        }
+
+        // 3. Vertical Label-Above-Value
+        if (i + 1 < lines.length && !line.includes(':')) {
+          const m = matchLabelScore(line.replace(/:$/, ''), targets);
+          const nextVal = lines[i + 1].text.trim();
+          if (m.score >= 85 && nextVal && nextVal.length < 100 && !nextVal.slice(0, 25).includes(':')) {
+            const conf = Math.min(93, Math.round(m.score * 0.52 + page.meanConfidence * 0.43));
+            if (!best || conf > (best.confidence || 0)) {
+              best = {
+                value: nextVal,
+                originalValue: nextVal,
+                isEdited: false,
+                confidence: conf,
+                method: `vertical_${m.stage}`,
+                matchedAlias: m.alias,
+                rawSourceText: `${line} -> ${nextVal}`.slice(0, 300),
+                pageNumber: page.pageNumber,
+                reviewStatus: conf >= 90 ? 'verified' : 'review_suggested',
               };
             }
           }
@@ -260,12 +510,17 @@ export async function extractDocumentInBrowser(
             isEdited: false,
             confidence: 90,
             method: 'regex',
+            matchedAlias: f.data_type,
             rawSourceText: m[0],
             pageNumber: page.pageNumber,
             reviewStatus: 'verified',
           };
         }
       }
+    }
+
+    if (!best) {
+      best = contextualSentenceExtract(f, doc.pages);
     }
 
     if (best) {
@@ -277,15 +532,15 @@ export async function extractDocumentInBrowser(
         originalValue: null,
         isEdited: false,
         confidence: null,
-        method: 'rule',
+        method: 'not_detected',
+        matchedAlias: null,
         rawSourceText: null,
         pageNumber: 1,
-        reviewStatus: 'missing',
+        reviewStatus: 'not_present',
       };
     }
   }
 
-  // Optional Local Ollama enhancement for missing fields
   if (mode === 'local_ollama' && missingFields.length > 0) {
     const aiRes = await extractWithLocalOllama(doc.combinedText, missingFields, ollamaUrl, ollamaModel, 1);
     if (aiRes) {
@@ -296,6 +551,7 @@ export async function extractDocumentInBrowser(
           isEdited: false,
           confidence: 84,
           method: 'local_ollama',
+          matchedAlias: 'ollama_json',
           rawSourceText: item.raw_source_text,
           pageNumber: item.page_number,
           reviewStatus: 'review_suggested',
@@ -313,6 +569,7 @@ export async function extractDocumentInBrowser(
     documentId: doc.id,
     filename: doc.filename,
     reviewStatus: needsReview ? 'needs_review' : 'pending',
+    processingMs: Math.round(performance.now() - t0),
     cells,
   };
 }
