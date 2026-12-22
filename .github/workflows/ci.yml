@@ -1,0 +1,41 @@
+name: DocGrid CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install system OCR & Python deps
+        run: |
+          sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng
+          pip install -r backend/requirements.txt
+      - name: Run synthetic sample generator & pytest
+        run: |
+          python scripts/generate_samples.py
+          cd backend && pytest -v
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install & build frontend
+        run: |
+          cd frontend
+          npm ci
+          npm run build
+      - name: Audit npm dependencies
+        run: |
+          cd frontend
+          npm audit --audit-level=high || true

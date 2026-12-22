@@ -1,0 +1,21 @@
+{
+  "invoice_digital_01.pdf": {
+    "vendor_name": "Northwind Industrial Supply",
+    "invoice_number": "INV-2026-041",
+    "invoice_date": "2026-11-14",
+    "total_amount": "$1,416.00"
+  },
+  "marksheet_01.pdf": {
+    "student_name": "Aarav Sharma",
+    "registration_number": "REG-2024-8812",
+    "semester": "Semester VI",
+    "total_marks": "500",
+    "obtained_marks": "438",
+    "percentage": "87.6%"
+  },
+  "resume_01.docx": {
+    "candidate_name": "Priya Nair",
+    "email": "priya.nair@example.org",
+    "phone_number": "+91-98200-11223"
+  }
+}

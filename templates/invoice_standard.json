@@ -1,0 +1,12 @@
+{
+  "name": "Standard Invoice (Community)",
+  "category": "invoice",
+  "description": "Extract vendor, invoice number, dates, tax, and total payable.",
+  "fields": [
+    {"name": "Vendor Name", "key": "vendor_name", "data_type": "text", "is_required": true, "alternative_labels": ["Supplier", "From", "Billed By"]},
+    {"name": "Invoice Number", "key": "invoice_number", "data_type": "identifier", "is_required": true, "alternative_labels": ["Invoice No", "Inv No", "Bill No"]},
+    {"name": "Invoice Date", "key": "invoice_date", "data_type": "date", "is_required": true, "alternative_labels": ["Date", "Bill Date"]},
+    {"name": "Tax Amount", "key": "tax_amount", "data_type": "currency", "is_required": false, "alternative_labels": ["GST", "VAT", "Tax"]},
+    {"name": "Total Amount", "key": "total_amount", "data_type": "currency", "is_required": true, "alternative_labels": ["Grand Total", "Total Payable", "Total"]}
+  ]
+}
