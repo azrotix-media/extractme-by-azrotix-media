@@ -1,6 +1,6 @@
 # Privacy Architecture
 
-DocGrid is built around strict user privacy:
+ExtractMe is built around strict user privacy:
 
 1. **Browser-First Processing:** The public web application processes PDFs (PDF.js), images (Tesseract.js), DOCX (Mammoth), and TXT files entirely in your browser's memory.
 2. **Zero External Uploads by Default:** User documents are never sent to external AI APIs, external OCR APIs, or central telemetry servers.

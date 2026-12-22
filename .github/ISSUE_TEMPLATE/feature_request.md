@@ -9,4 +9,4 @@ labels: enhancement
 (OCR / Language Support / Local AI / UI & Accessibility / Export / Performance)
 
 ## Summary
-Describe the feature and why it helps DocGrid users.
+Describe the feature and why it helps ExtractMe users.

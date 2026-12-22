@@ -1,4 +1,4 @@
-# DocGrid Security & Privacy Architecture
+# ExtractMe Security & Privacy Architecture
 
 - **Password Hashing:** Argon2id (`argon2-cffi`).
 - **Sessions & API Keys:** Signed JWT stored in `HttpOnly` cookies; API keys stored as SHA-256 hashes (`dg_live_...` prefix).

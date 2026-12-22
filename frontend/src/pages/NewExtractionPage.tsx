@@ -382,7 +382,7 @@ export const NewExtractionPage: React.FC = () => {
           {mode === 'auto_discovery' && (
             <div className="rounded-md border border-[#E4E4E7] bg-[#F8F9FB] p-4 dark:border-zinc-800 dark:bg-zinc-950">
               <p className="text-xs text-[#71717A]">
-                DocGrid will inspect up to 3 selected documents and suggest detected key-value fields.
+                ExtractMe will inspect up to 3 selected documents and suggest detected key-value fields.
               </p>
               <button
                 onClick={runAutoDiscover}

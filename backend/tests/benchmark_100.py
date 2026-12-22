@@ -1,4 +1,4 @@
-"""100-document synthetic benchmark against expected_results.csv for DocGrid."""
+"""100-document synthetic benchmark against expected_results.csv for ExtractMe."""
 
 import csv
 import time

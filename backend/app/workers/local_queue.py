@@ -45,8 +45,8 @@ class LocalBackgroundWorker:
             return
         self._recover_interrupted_jobs()
         self._stop_event.clear()
-        self._executor = ThreadPoolExecutor(max_workers=self.concurrency, thread_name_prefix="docgrid-worker")
-        self._thread = threading.Thread(target=self._poll_loop, daemon=True, name="docgrid-poller")
+        self._executor = ThreadPoolExecutor(max_workers=self.concurrency, thread_name_prefix="extractme-worker")
+        self._thread = threading.Thread(target=self._poll_loop, daemon=True, name="extractme-poller")
         self._thread.start()
 
     def stop(self) -> None:

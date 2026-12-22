@@ -13,7 +13,7 @@ export const ExportCenterPage: React.FC = () => {
 
   const [format, setFormat] = useState<'xlsx' | 'csv' | 'json'>('xlsx');
   const [scope, setScope] = useState<'all' | 'selected' | 'report'>('all');
-  const [filename, setFilename] = useState(`docgrid_export_${new Date().toISOString().slice(0, 10)}`);
+  const [filename, setFilename] = useState(`extractme_export_${new Date().toISOString().slice(0, 10)}`);
   const [sheetName, setSheetName] = useState('Extracted Data');
   const [selectedCols, setSelectedCols] = useState<string[]>(() =>
     fields.map((f) => f.key || f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'))
@@ -53,7 +53,7 @@ export const ExportCenterPage: React.FC = () => {
       return;
     }
     try {
-      const cleanName = (filename.trim() || 'docgrid_export').replace(/[^a-zA-Z0-9_-]+/g, '_');
+      const cleanName = (filename.trim() || 'extractme_export').replace(/[^a-zA-Z0-9_-]+/g, '_');
 
       if (scope === 'report') {
         const report = {

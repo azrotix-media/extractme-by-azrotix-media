@@ -1,4 +1,4 @@
-"""Generate synthetic sample documents and ground-truth dataset for DocGrid testing."""
+"""Generate synthetic sample documents and ground-truth dataset for ExtractMe testing."""
 
 import json
 from pathlib import Path

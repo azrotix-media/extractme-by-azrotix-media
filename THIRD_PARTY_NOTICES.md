@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-DocGrid relies on open-source software. Below is an audit of core dependencies and their licenses:
+ExtractMe relies on open-source software. Below is an audit of core dependencies and their licenses:
 
 ## Frontend (npm)
 - React, React DOM, React Router (MIT)

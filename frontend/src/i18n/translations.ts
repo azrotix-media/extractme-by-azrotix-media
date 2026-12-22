@@ -3,7 +3,7 @@ export type UiLanguage = 'en' | 'hi' | 'auto';
 export const TRANSLATIONS = {
   en: {
     appTitle: 'Document Intelligence Workspace',
-    appSubtitle: 'Drop any folder, ZIP archive, or document batch — DocGrid discovers fields locally in your browser.',
+    appSubtitle: 'Drop any folder, ZIP archive, or document batch — ExtractMe discovers fields locally in your browser.',
     navWorkspace: 'Workspace',
     navSpreadsheet: 'Spreadsheet',
     navDocuments: 'Documents',
@@ -31,7 +31,7 @@ export const TRANSLATIONS = {
   },
   hi: {
     appTitle: 'दस्तावेज़ इंटेलिजेंस कार्यक्षेत्र',
-    appSubtitle: 'कोई भी फ़ोल्डर, ZIP या दस्तावेज़ समूह डालें — DocGrid आपके ब्राउज़र में ही फ़ील्ड स्वतः पहचानता है।',
+    appSubtitle: 'कोई भी फ़ोल्डर, ZIP या दस्तावेज़ समूह डालें — ExtractMe आपके ब्राउज़र में ही फ़ील्ड स्वतः पहचानता है।',
     navWorkspace: 'कार्यक्षेत्र',
     navSpreadsheet: 'स्प्रेडशीट',
     navDocuments: 'दस्तावेज़',

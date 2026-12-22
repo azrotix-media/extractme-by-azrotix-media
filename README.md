@@ -1,16 +1,16 @@
-# DocGrid
+# ExtractMe
 
-**Turn Documents Into Data.**
+**Any document. Meaningful data.**
 
-DocGrid is a free, privacy-first, open-source document intelligence platform (`AGPL-3.0`) that converts unstructured PDFs, scanned images, Word documents, and text files into structured, editable spreadsheets — with zero dependence on paid AI or OCR APIs.
+ExtractMe is a free, privacy-first, open-source document intelligence platform (`AGPL-3.0`) that converts unstructured PDFs, scanned images, Word documents, and text files into structured, editable spreadsheets — with zero dependence on paid AI or OCR APIs.
 
 ## Problem Statement
 
-Organizations, researchers, educators, and individuals spend countless hours manually copying data from invoices, student marksheets, resumes, receipts, and forms into Excel. Existing cloud tools require paid subscriptions and upload sensitive documents to third-party servers. DocGrid solves this by running extraction **directly in your browser** or on **your own self-hosted hardware**.
+Organizations, researchers, educators, and individuals spend countless hours manually copying data from invoices, student marksheets, resumes, receipts, and forms into Excel. Existing cloud tools require paid subscriptions and upload sensitive documents to third-party servers. ExtractMe solves this by running extraction **directly in your browser** or on **your own self-hosted hardware**.
 
 ## Key Features
 
-- **Zero-Auth Browser Workspace:** Open DocGrid and extract PDFs (`PDF.js`), scanned images (`Tesseract.js`), DOCX (`Mammoth`), and TXT files immediately in browser RAM with no registration or backend required.
+- **Zero-Auth Browser Workspace:** Open ExtractMe and extract PDFs (`PDF.js`), scanned images (`Tesseract.js`), DOCX (`Mammoth`), and TXT files immediately in browser RAM with no registration or backend required.
 - **Privacy-First Architecture:** Zero external uploads by default, zero telemetry, ephemeral sessions, and a one-click **Clear All Data** button.
 - **Three Processing Modes:**
   - **Basic:** Local OCR + rule-based + fuzzy label matching (works with zero AI models).
@@ -76,7 +76,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```bash
 docker compose up --build -d
 ```
-Access DocGrid at `http://localhost:8080`.
+Access ExtractMe at `http://localhost:8080`.
 
 ### Optional Ollama Configuration
 ```bash

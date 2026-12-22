@@ -1,5 +1,5 @@
 /**
- * Multilingual & Devanagari NLP Engine for DocGrid.
+ * Multilingual & Devanagari NLP Engine for ExtractMe.
  * Preserves Unicode grapheme clusters (matras, halant, anusvara, chandrabindu, nukta)
  * and provides cross-language Hindi <-> English field matching.
  */

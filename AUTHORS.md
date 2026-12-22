@@ -1,3 +1,3 @@
 # Authors
 
-- DocGrid Contributors
+- ExtractMe Contributors

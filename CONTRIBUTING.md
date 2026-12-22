@@ -1,6 +1,6 @@
-# Contributing to DocGrid
+# Contributing to ExtractMe
 
-We welcome contributions from everyone! DocGrid is a free, privacy-first, open-source document intelligence platform.
+We welcome contributions from everyone! ExtractMe is a free, privacy-first, open-source document intelligence platform.
 
 ## Contribution Categories
 

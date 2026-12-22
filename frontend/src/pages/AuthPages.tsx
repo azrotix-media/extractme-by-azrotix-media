@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../services/api';
 import { useAuth } from '../hooks/useAuth';
-import { DocGridLogo } from './LandingPage';
+import { ExtractMeLogo } from './LandingPage';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
@@ -31,11 +31,11 @@ export const LoginPage: React.FC = () => {
     <div className="flex min-h-screen items-center justify-center bg-[#F8F9FB] px-4 dark:bg-zinc-950">
       <div className="w-full max-w-sm rounded-lg border border-[#E4E4E7] bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
         <Link to="/" className="mb-6 flex items-center gap-2 font-semibold text-[#18181B] dark:text-white">
-          <DocGridLogo className="w-6 h-6" />
-          <span>DocGrid</span>
+          <ExtractMeLogo className="w-6 h-6" />
+          <span>ExtractMe</span>
         </Link>
         <h1 className="text-lg font-semibold">Sign in to your workspace</h1>
-        <p className="mt-1 text-xs text-[#71717A] dark:text-zinc-400">Turn Documents Into Data.</p>
+        <p className="mt-1 text-xs text-[#71717A] dark:text-zinc-400">Any document. Meaningful data.</p>
 
         {error && (
           <div className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-[#DC2626] dark:border-red-900 dark:bg-red-950/40">
@@ -113,10 +113,10 @@ export const RegisterPage: React.FC = () => {
     <div className="flex min-h-screen items-center justify-center bg-[#F8F9FB] px-4 dark:bg-zinc-950">
       <div className="w-full max-w-sm rounded-lg border border-[#E4E4E7] bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
         <Link to="/" className="mb-6 flex items-center gap-2 font-semibold text-[#18181B] dark:text-white">
-          <DocGridLogo className="w-6 h-6" />
-          <span>DocGrid</span>
+          <ExtractMeLogo className="w-6 h-6" />
+          <span>ExtractMe</span>
         </Link>
-        <h1 className="text-lg font-semibold">Create your DocGrid account</h1>
+        <h1 className="text-lg font-semibold">Create your ExtractMe account</h1>
         <p className="mt-1 text-xs text-[#71717A] dark:text-zinc-400">
           The first registered user becomes the instance administrator.
         </p>
@@ -210,8 +210,8 @@ export const OnboardingPage: React.FC = () => {
       <div className="w-full max-w-lg rounded-lg border border-[#E4E4E7] bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 font-semibold">
-            <DocGridLogo className="w-6 h-6" />
-            <span>Welcome to DocGrid</span>
+            <ExtractMeLogo className="w-6 h-6" />
+            <span>Welcome to ExtractMe</span>
           </div>
           <button
             onClick={() => submit(true)}

@@ -1,4 +1,4 @@
-"""250-document Hindi & Mixed Hindi-English benchmark suite for DocGrid."""
+"""250-document Hindi & Mixed Hindi-English benchmark suite for ExtractMe."""
 
 import time
 import psutil

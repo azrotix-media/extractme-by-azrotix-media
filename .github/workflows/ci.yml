@@ -1,4 +1,4 @@
-name: DocGrid CI
+name: ExtractMe CI
 
 on:
   push:

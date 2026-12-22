@@ -1,4 +1,4 @@
-"""Unit tests for DocGrid extraction pipeline, AST formula evaluator, and export security."""
+"""Unit tests for ExtractMe extraction pipeline, AST formula evaluator, and export security."""
 
 from pathlib import Path
 from app.extraction.pipeline import inspect_and_extract_pages, extract_document_records

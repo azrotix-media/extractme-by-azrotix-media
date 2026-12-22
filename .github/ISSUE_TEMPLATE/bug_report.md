@@ -1,6 +1,6 @@
 ---
 name: Bug Report
-about: Report a bug in DocGrid
+about: Report a bug in ExtractMe
 title: "[Bug]: "
 labels: bug
 ---

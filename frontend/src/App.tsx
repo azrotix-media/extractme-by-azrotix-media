@@ -34,7 +34,7 @@ const queryClient = new QueryClient({
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
   if (loading) {
-    return <div className="flex h-screen items-center justify-center text-xs text-[#71717A]">Loading DocGrid...</div>;
+    return <div className="flex h-screen items-center justify-center text-xs text-[#71717A]">Loading ExtractMe...</div>;
   }
   if (!user) {
     return <Navigate to="/login" replace />;

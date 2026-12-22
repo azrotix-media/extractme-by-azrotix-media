@@ -103,11 +103,28 @@ const DEMO_DATASETS: Record<
   },
 };
 
-export const DocGridLogo: React.FC<{ className?: string }> = ({ className = 'w-7 h-7' }) => (
-  <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
-    <rect x="2" y="2" width="28" height="28" rx="6" fill="#166534" />
-    <path d="M8 10H24M8 16H24M8 22H24M14 10V22M20 10V22" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" />
+export const ExtractMeLogo: React.FC<{ className?: string }> = ({ className = 'w-7 h-7' }) => (
+  <svg viewBox="0 0 36 36" fill="none" className={className} aria-hidden="true">
+    <path d="M4 11V6C4 4.89543 4.89543 4 6 4H11" stroke="#16A34A" strokeWidth="2.8" strokeLinecap="round" />
+    <path d="M25 4H30C31.1046 4 32 4.89543 32 6V11" stroke="#16A34A" strokeWidth="2.8" strokeLinecap="round" />
+    <path d="M4 25V30C4 31.1046 4.89543 32 6 32H11" stroke="#16A34A" strokeWidth="2.8" strokeLinecap="round" />
+    <path d="M11 12H25M11 18H23M11 24H17" stroke="#16A34A" strokeWidth="2.5" strokeLinecap="round" />
+    <path d="M21 25L25 29L32 21" stroke="#16A34A" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
+);
+
+export const ExtractMeWordmark: React.FC<{ compact?: boolean }> = ({ compact = false }) => (
+  <div className="leading-none">
+    <div className={`font-bold tracking-tight ${compact ? 'text-sm' : 'text-base'}`}>
+      <span className="text-[#18181B] dark:text-white">Extract</span>
+      <span className="text-[#16A34A]">Me</span>
+    </div>
+    {!compact && (
+      <div className="mt-0.5 text-[8px] font-medium tracking-[0.18em] text-[#71717A] uppercase dark:text-zinc-400">
+        BY AZROTIX MEDIA
+      </div>
+    )}
+  </div>
 );
 
 export const LandingPage: React.FC = () => {
@@ -130,9 +147,9 @@ export const LandingPage: React.FC = () => {
       <header className="sticky top-0 z-40 border-b border-[#E4E4E7] bg-white/95 backdrop-blur-sm dark:border-zinc-800 dark:bg-zinc-950/95">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-8">
-            <Link to="/" className="flex items-center gap-2.5 font-semibold tracking-tight text-[#18181B] dark:text-white">
-              <DocGridLogo className="w-7 h-7" />
-              <span className="text-base">DocGrid</span>
+            <Link to="/" className="flex items-center gap-2.5">
+              <ExtractMeLogo className="w-7 h-7" />
+              <ExtractMeWordmark />
             </Link>
             <nav className="hidden items-center gap-6 text-sm text-[#71717A] md:flex dark:text-zinc-400">
               <a href="#demo" className="hover:text-[#18181B] dark:hover:text-white">Product</a>
@@ -330,11 +347,11 @@ export const LandingPage: React.FC = () => {
         </div>
       </section>
 
-      {/* How DocGrid Works */}
+      {/* How ExtractMe Works */}
       <section id="how-it-works" className="py-16">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <div className="max-w-2xl">
-            <h2 className="text-2xl font-semibold tracking-tight">How DocGrid works</h2>
+            <h2 className="text-2xl font-semibold tracking-tight">How ExtractMe works</h2>
             <p className="mt-2 text-sm text-[#71717A] dark:text-zinc-400">
               A deterministic, auditable pipeline from raw files to verified spreadsheets.
             </p>
@@ -415,8 +432,8 @@ export const LandingPage: React.FC = () => {
           <h2 className="text-2xl font-semibold tracking-tight">Frequently asked questions</h2>
           <div className="mt-6 space-y-4">
             {[
-              { q: 'Does DocGrid send my documents to external AI APIs?', a: 'No. All OCR, rule-based matching, and optional Ollama local LLM inference run strictly on your own infrastructure.' },
-              { q: 'What happens if Ollama is not installed or running?', a: 'DocGrid continues operating seamlessly using direct PDF/DOCX text extraction, Tesseract OCR, RapidFuzz label matching, and regex extraction.' },
+              { q: 'Does ExtractMe send my documents to external AI APIs?', a: 'No. All OCR, rule-based matching, and optional Ollama local LLM inference run strictly on your own infrastructure.' },
+              { q: 'What happens if Ollama is not installed or running?', a: 'ExtractMe continues operating seamlessly using direct PDF/DOCX text extraction, Tesseract OCR, RapidFuzz label matching, and regex extraction.' },
               { q: 'Can I verify where an extracted spreadsheet value came from?', a: 'Yes. Clicking any cell in the spreadsheet workspace opens the original document page and displays the raw source text and bounding-box evidence.' },
             ].map((item) => (
               <div key={item.q} className="rounded-lg border border-[#E4E4E7] bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
@@ -432,9 +449,9 @@ export const LandingPage: React.FC = () => {
       <footer className="border-t border-[#E4E4E7] bg-white py-8 text-xs text-[#71717A] dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 sm:flex-row sm:px-6">
           <div className="flex items-center gap-2">
-            <DocGridLogo className="w-5 h-5" />
-            <span className="font-medium text-[#18181B] dark:text-zinc-200">DocGrid</span>
-            <span>— Turn Documents Into Data.</span>
+            <ExtractMeLogo className="w-5 h-5" />
+            <span className="font-medium text-[#18181B] dark:text-zinc-200">ExtractMe</span>
+            <span>— Any document. Meaningful data.</span>
           </div>
           <div className="flex items-center gap-6">
             <a href="/api/docs" target="_blank" rel="noreferrer" className="hover:text-[#18181B] dark:hover:text-white">API Docs</a>

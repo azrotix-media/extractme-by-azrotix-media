@@ -33,7 +33,7 @@ import {
 import { detectBrowserCapabilities, type ProcessingMode, type ProviderCapabilities } from '../engine/aiProviders';
 import { useAuth } from '../hooks/useAuth';
 import type { SchemaFieldDef } from '../types';
-import { DocGridLogo } from './LandingPage';
+import { ExtractMeLogo } from './LandingPage';
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 
@@ -238,8 +238,8 @@ export const PublicWorkspacePage: React.FC = () => {
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-4">
             <Link to="/" className="flex items-center gap-2 font-semibold">
-              <DocGridLogo className="w-6 h-6" />
-              <span className="text-sm">DocGrid</span>
+              <ExtractMeLogo className="w-6 h-6" />
+              <span className="text-sm">ExtractMe</span>
             </Link>
             <span className="hidden rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-[#166534] sm:inline-flex items-center gap-1 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-400">
               <ShieldCheck className="h-3 w-3" /> 100% Local Browser Processing · Zero Server Upload
@@ -261,7 +261,7 @@ export const PublicWorkspacePage: React.FC = () => {
               <Server className="h-3.5 w-3.5" /> Self-Hosted Server
             </Link>
             <a
-              href="https://github.com/docgrid/docgrid"
+              href="https://github.com/azrotixmedia/extractme"
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1 rounded-md border border-[#E4E4E7] px-2.5 py-1.5 hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
@@ -576,10 +576,10 @@ export const PublicWorkspacePage: React.FC = () => {
 
       <footer className="border-t border-[#E4E4E7] bg-white px-4 py-3 text-xs text-[#71717A] dark:border-zinc-800 dark:bg-zinc-900">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
-          <span>DocGrid — Free &amp; Open-Source Document Intelligence (AGPL-3.0)</span>
+          <span>ExtractMe — Free &amp; Open-Source Document Intelligence (AGPL-3.0)</span>
           <div className="flex items-center gap-4">
-            <a href="https://github.com/docgrid/docgrid/issues" target="_blank" rel="noreferrer" className="hover:underline">Report Issue</a>
-            <a href="https://github.com/docgrid/docgrid/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer" className="hover:underline">Contribute</a>
+            <a href="https://github.com/azrotixmedia/extractme/issues" target="_blank" rel="noreferrer" className="hover:underline">Report Issue</a>
+            <a href="https://github.com/azrotixmedia/extractme/blob/main/CONTRIBUTING.md" target="_blank" rel="noreferrer" className="hover:underline">Contribute</a>
           </div>
         </div>
       </footer>

@@ -25,7 +25,7 @@ import {
 import { useAuth } from '../hooks/useAuth';
 import { useBrowserSession } from '../context/BrowserSessionContext';
 import { Dialog } from '../components/Dialog';
-import { DocGridLogo } from '../pages/LandingPage';
+import { ExtractMeLogo, ExtractMeWordmark } from '../pages/LandingPage';
 
 export const PublicShellLayout: React.FC = () => {
   const { darkMode, toggleDarkMode } = useAuth();
@@ -79,9 +79,9 @@ export const PublicShellLayout: React.FC = () => {
         }`}
       >
         <div className="flex h-13 items-center justify-between border-b border-[#E4E4E7] px-3 py-2.5 dark:border-zinc-800">
-          <Link to="/" className="flex items-center gap-2 font-semibold tracking-tight">
-            <DocGridLogo className="w-6 h-6 shrink-0" />
-            {!collapsed && <span className="text-sm">DocGrid</span>}
+          <Link to="/" className="flex items-center gap-2">
+            <ExtractMeLogo className="w-6 h-6 shrink-0" />
+            {!collapsed && <ExtractMeWordmark />}
           </Link>
           <button
             onClick={() => setCollapsed((c) => !c)}
@@ -129,7 +129,7 @@ export const PublicShellLayout: React.FC = () => {
             {!collapsed && <span className="truncate">Self-Hosted Server</span>}
           </Link>
           <a
-            href="https://github.com/docgrid/docgrid"
+            href="https://github.com/azrotixmedia/extractme"
             target="_blank"
             rel="noreferrer"
             className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-[#71717A] hover:bg-zinc-100 hover:text-[#18181B] dark:text-zinc-400 dark:hover:bg-zinc-800"
@@ -153,8 +153,8 @@ export const PublicShellLayout: React.FC = () => {
               <Menu className="h-4 w-4" />
             </button>
             <Link to="/" className="flex items-center gap-2 font-semibold md:hidden">
-              <DocGridLogo className="w-5 h-5" />
-              <span className="text-sm">DocGrid</span>
+              <ExtractMeLogo className="w-5 h-5" />
+              <span className="text-sm">ExtractMe</span>
             </Link>
 
             <button
@@ -335,15 +335,15 @@ export const PublicShellLayout: React.FC = () => {
       </Dialog>
 
       {/* Quick-Start Guide Dialog */}
-      <Dialog open={guideOpen} onClose={() => setGuideOpen(false)} title="How DocGrid Works" description="Zero-upload local document intelligence in 3 steps.">
+      <Dialog open={guideOpen} onClose={() => setGuideOpen(false)} title="How ExtractMe Works" description="Zero-upload local document intelligence in 3 steps.">
         <div className="space-y-3 text-xs">
           <div className="rounded-lg border border-[#E4E4E7] bg-[#F8F9FB] p-3 dark:border-zinc-800 dark:bg-zinc-950">
             <div className="font-semibold text-[#166534] dark:text-emerald-400">1. Upload Any Folder, ZIP, or Batch</div>
-            <p className="mt-1 text-[#71717A]">Drop PDFs, scanned images, DOCX, or TXT files. DocGrid assesses blur, shadows, and resolution automatically.</p>
+            <p className="mt-1 text-[#71717A]">Drop PDFs, scanned images, DOCX, or TXT files. ExtractMe assesses blur, shadows, and resolution automatically.</p>
           </div>
           <div className="rounded-lg border border-[#E4E4E7] bg-[#F8F9FB] p-3 dark:border-zinc-800 dark:bg-zinc-950">
             <div className="font-semibold text-[#166534] dark:text-emerald-400">2. Select Discovered Fields</div>
-            <p className="mt-1 text-[#71717A]">DocGrid discovers available fields dynamically, normalizes equivalent labels, and lets you rename, merge, or add custom columns.</p>
+            <p className="mt-1 text-[#71717A]">ExtractMe discovers available fields dynamically, normalizes equivalent labels, and lets you rename, merge, or add custom columns.</p>
           </div>
           <div className="rounded-lg border border-[#E4E4E7] bg-[#F8F9FB] p-3 dark:border-zinc-800 dark:bg-zinc-950">
             <div className="font-semibold text-[#166534] dark:text-emerald-400">3. Verify &amp; Export XLSX / CSV / JSON</div>

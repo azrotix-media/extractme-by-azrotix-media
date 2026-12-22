@@ -1,4 +1,4 @@
-"""End-to-end integration and security tests for DocGrid."""
+"""End-to-end integration and security tests for ExtractMe."""
 
 import io
 import time
@@ -30,7 +30,7 @@ def test_health_and_capabilities(client: TestClient):
 
 def test_full_extraction_to_excel_workflow(client: TestClient):
     # 1. Register user
-    email = f"tester_{int(time.time() * 1000)}@docgrid.local"
+    email = f"tester_{int(time.time() * 1000)}@extractme.local"
     reg = client.post(
         "/api/v1/auth/register",
         json={"email": email, "full_name": "Test Engineer", "password": "StrongPassword123!"},

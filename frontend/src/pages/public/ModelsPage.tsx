@@ -117,7 +117,7 @@ export const ModelsPage: React.FC = () => {
       <div>
         <h1 className="text-lg font-semibold tracking-tight">Local AI Model Manager (Optional)</h1>
         <p className="text-xs text-[#71717A] dark:text-zinc-400">
-          DocGrid works without any AI model using OCR and rule-based extraction. Optionally connect a local Ollama instance for natural-language field extraction.
+          ExtractMe works without any AI model using OCR and rule-based extraction. Optionally connect a local Ollama instance for natural-language field extraction.
         </p>
       </div>
 

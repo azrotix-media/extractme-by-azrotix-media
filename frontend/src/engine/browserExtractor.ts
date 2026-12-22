@@ -734,7 +734,7 @@ export function exportRowsInBrowser(
   rows: BrowserExtractedRow[],
   fields: SchemaFieldDef[],
   format: 'xlsx' | 'csv' | 'json',
-  filenameBase = 'docgrid_export'
+  filenameBase = 'extractme_export'
 ) {
   if (format === 'json') {
     const payload = rows.map((r) => {

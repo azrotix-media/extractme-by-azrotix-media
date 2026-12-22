@@ -1,4 +1,4 @@
-"""Main FastAPI application entry point for DocGrid."""
+"""Main FastAPI application entry point for ExtractMe."""
 
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
@@ -30,8 +30,8 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(
-    title="DocGrid API",
-    description="Intelligent bulk document processing and spreadsheet automation platform. Tagline: Turn Documents Into Data.",
+    title="ExtractMe API",
+    description="Intelligent bulk document processing and spreadsheet automation platform. Tagline: Any document. Meaningful data.",
     version="1.0.0",
     lifespan=lifespan,
     docs_url="/api/docs",

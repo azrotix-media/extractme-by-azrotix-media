@@ -1,4 +1,4 @@
-"""Application configuration for DocGrid."""
+"""Application configuration for ExtractMe."""
 
 from pathlib import Path
 from typing import List
@@ -15,12 +15,12 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    APP_NAME: str = "DocGrid"
+    APP_NAME: str = "ExtractMe"
     APP_ENV: str = "development"
     DEBUG: bool = True
-    SECRET_KEY: str = "docgrid-dev-secret-key-change-in-production-min-32-chars"
+    SECRET_KEY: str = "extractme-dev-secret-key-change-in-production-min-32-chars"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
-    COOKIE_NAME: str = "docgrid_session"
+    COOKIE_NAME: str = "extractme_session"
     COOKIE_SECURE: bool = False  # Set True behind HTTPS in production
     COOKIE_SAMESITE: str = "lax"
 
@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
 
     # Database
-    DATABASE_URL: str = f"sqlite:///{(BASE_DIR / 'docgrid_dev.db').as_posix()}"
+    DATABASE_URL: str = f"sqlite:///{(BASE_DIR / 'extractme_dev.db').as_posix()}"
 
     # Background workers
     USE_CELERY: bool = False
@@ -71,7 +71,7 @@ class Settings(BaseSettings):
     SMTP_PORT: int = 587
     SMTP_USER: str = ""
     SMTP_PASSWORD: str = ""
-    SMTP_FROM: str = "noreply@docgrid.local"
+    SMTP_FROM: str = "noreply@extractme.local"
 
     @property
     def cors_origins_list(self) -> List[str]:

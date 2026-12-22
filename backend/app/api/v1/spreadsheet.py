@@ -540,7 +540,7 @@ def export_batch(
     ]
 
     export_id = str(uuid.uuid4())
-    safe_batch = re.sub(r"[^a-zA-Z0-9_-]+", "_", batch.name).strip("_") or "docgrid_export"
+    safe_batch = re.sub(r"[^a-zA-Z0-9_-]+", "_", batch.name).strip("_") or "extractme_export"
     filename = f"{safe_batch}.{payload.format}"
     out_path = settings.storage_path / "exports" / ws.id / f"{export_id}_{filename}"
 

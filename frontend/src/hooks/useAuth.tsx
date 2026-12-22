@@ -24,16 +24,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [activeWorkspace, setActiveWorkspaceState] = useState<Workspace | null>(null);
   const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
-  const [darkMode, setDarkMode] = useState(() => localStorage.getItem('docgrid_theme') === 'dark');
+  const [darkMode, setDarkMode] = useState(() => localStorage.getItem('extractme_theme') === 'dark');
 
   useEffect(() => {
     const root = document.documentElement;
     if (darkMode) {
       root.classList.add('dark');
-      localStorage.setItem('docgrid_theme', 'dark');
+      localStorage.setItem('extractme_theme', 'dark');
     } else {
       root.classList.remove('dark');
-      localStorage.setItem('docgrid_theme', 'light');
+      localStorage.setItem('extractme_theme', 'light');
     }
   }, [darkMode]);
 
@@ -41,10 +41,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await api.listWorkspaces();
       setWorkspaces(res.workspaces);
-      const savedId = localStorage.getItem('docgrid_active_ws');
+      const savedId = localStorage.getItem('extractme_active_ws');
       const found = res.workspaces.find((w) => w.id === savedId) || res.workspaces[0] || null;
       setActiveWorkspaceState(found);
-      if (found) localStorage.setItem('docgrid_active_ws', found.id);
+      if (found) localStorage.setItem('extractme_active_ws', found.id);
     } catch {
       setWorkspaces([]);
     }
@@ -71,7 +71,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const setActiveWorkspace = (ws: Workspace) => {
     setActiveWorkspaceState(ws);
-    localStorage.setItem('docgrid_active_ws', ws.id);
+    localStorage.setItem('extractme_active_ws', ws.id);
   };
 
   const logout = async () => {

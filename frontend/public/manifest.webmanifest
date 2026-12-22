@@ -1,7 +1,7 @@
 {
-  "name": "DocGrid — Document Intelligence",
-  "short_name": "DocGrid",
-  "description": "Free, privacy-first, open-source document to spreadsheet extraction utility.",
+  "name": "ExtractMe by Azrotix Media",
+  "short_name": "ExtractMe",
+  "description": "Any document. Meaningful data. Free, open-source, privacy-first document intelligence.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#F8F9FB",

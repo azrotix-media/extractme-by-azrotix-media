@@ -1,4 +1,4 @@
-"""Pydantic schemas for DocGrid API."""
+"""Pydantic schemas for ExtractMe API."""
 
 from datetime import datetime
 from typing import Any, Dict, List, Optional

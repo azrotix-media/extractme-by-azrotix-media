@@ -20,7 +20,7 @@ export const DownloadsPage: React.FC = () => {
       installPrompt.prompt();
       const res = await installPrompt.userChoice;
       if (res.outcome === 'accepted') {
-        notify('success', 'DocGrid installed as PWA');
+        notify('success', 'ExtractMe installed as PWA');
       }
       setInstallPrompt(null);
     } else {
@@ -31,9 +31,9 @@ export const DownloadsPage: React.FC = () => {
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <div>
-        <h1 className="text-lg font-semibold tracking-tight">Install &amp; Self-Host DocGrid</h1>
+        <h1 className="text-lg font-semibold tracking-tight">Install &amp; Self-Host ExtractMe</h1>
         <p className="text-xs text-[#71717A] dark:text-zinc-400">
-          Use DocGrid as an installable Progressive Web App, run from source, or deploy with Docker.
+          Use ExtractMe as an installable Progressive Web App, run from source, or deploy with Docker.
         </p>
       </div>
 
@@ -44,7 +44,7 @@ export const DownloadsPage: React.FC = () => {
             <span>Install as Desktop / Mobile PWA</span>
           </div>
           <p className="text-[#71717A] dark:text-zinc-400">
-            Install DocGrid directly from your browser for offline-capable document extraction with zero server setup.
+            Install ExtractMe directly from your browser for offline-capable document extraction with zero server setup.
           </p>
           <button
             onClick={installPwa}
@@ -64,7 +64,7 @@ export const DownloadsPage: React.FC = () => {
           </p>
           <div className="flex flex-wrap gap-2">
             <a
-              href="https://github.com/docgrid/docgrid"
+              href="https://github.com/azrotixmedia/extractme"
               target="_blank"
               rel="noreferrer"
               className="dg-btn inline-flex items-center gap-1.5 rounded-md border border-[#E4E4E7] px-3 py-1.5 font-medium hover:bg-zinc-50 dark:border-zinc-700"
@@ -72,7 +72,7 @@ export const DownloadsPage: React.FC = () => {
               <Code2 className="h-3.5 w-3.5" /> View Repository
             </a>
             <a
-              href="https://github.com/docgrid/docgrid/releases"
+              href="https://github.com/azrotixmedia/extractme/releases"
               target="_blank"
               rel="noreferrer"
               className="dg-btn inline-flex items-center gap-1.5 rounded-md border border-[#E4E4E7] px-3 py-1.5 font-medium hover:bg-zinc-50 dark:border-zinc-700"
@@ -89,8 +89,8 @@ export const DownloadsPage: React.FC = () => {
           <span>Docker Self-Hosting</span>
         </div>
         <pre className="overflow-x-auto rounded bg-[#F8F9FB] p-3 font-mono text-[11px] dark:bg-zinc-950">
-{`git clone https://github.com/docgrid/docgrid.git
-cd docgrid
+{`git clone https://github.com/azrotixmedia/extractme.git
+cd extractme
 docker compose up --build -d`}
         </pre>
       </div>

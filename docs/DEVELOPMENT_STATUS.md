@@ -1,4 +1,4 @@
-# DocGrid Development Status Report
+# ExtractMe Development Status Report
 
 ## Implemented & Tested
 - **Authentication & RBAC:** Email/password registration, Argon2id hashing, HTTP-only cookie sessions, onboarding, password change, workspace roles (`owner`, `administrator`, `editor`, `reviewer`, `viewer`), API keys.

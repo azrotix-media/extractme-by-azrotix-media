@@ -20,7 +20,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
-import { DocGridLogo } from '../pages/LandingPage';
+import { ExtractMeLogo } from '../pages/LandingPage';
 
 export const AppLayout: React.FC = () => {
   const { user, workspaces, activeWorkspace, setActiveWorkspace, logout, darkMode, toggleDarkMode, capabilities } = useAuth();
@@ -54,8 +54,8 @@ export const AppLayout: React.FC = () => {
       >
         <div className="flex h-14 items-center justify-between border-b border-[#E4E4E7] px-3 dark:border-zinc-800">
           <Link to="/app" className="flex items-center gap-2 font-semibold">
-            <DocGridLogo className="w-6 h-6 shrink-0" />
-            {!collapsed && <span className="text-sm tracking-tight">DocGrid</span>}
+            <ExtractMeLogo className="w-6 h-6 shrink-0" />
+            {!collapsed && <span className="text-sm tracking-tight">ExtractMe</span>}
           </Link>
           <button
             onClick={() => setCollapsed((c) => !c)}

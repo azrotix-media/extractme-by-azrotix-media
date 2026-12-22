@@ -1,4 +1,4 @@
-"""Multilingual & Devanagari NLP support for DocGrid backend."""
+"""Multilingual & Devanagari NLP support for ExtractMe backend."""
 
 import re
 from typing import Dict, List, Optional
