@@ -4,6 +4,7 @@ import {
   parseBrowserDocument,
   type BrowserDocument,
   type BrowserExtractedRow,
+  type OcrStrategy,
 } from '../engine/browserExtractor';
 import {
   discoverFieldsFromDocuments,
@@ -104,6 +105,8 @@ interface BrowserSessionContextValue {
   setSelectedRowIds: React.Dispatch<React.SetStateAction<string[]>>;
   mode: ProcessingMode;
   setMode: (m: ProcessingMode) => void;
+  ocrStrategy: OcrStrategy;
+  setOcrStrategy: (s: OcrStrategy) => void;
   ocrLang: string;
   setOcrLang: (l: string) => void;
   ollamaUrl: string;
@@ -147,6 +150,7 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
   const [rows, setRows] = useState<BrowserExtractedRow[]>([]);
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
   const [mode, setMode] = useState<ProcessingMode>('basic');
+  const [ocrStrategy, setOcrStrategy] = useState<OcrStrategy>('smart');
   const [ocrLang, setOcrLang] = useState('eng');
   const [ollamaUrl, setOllamaUrl] = useState('http://127.0.0.1:11434');
   const [ollamaModel, setOllamaModel] = useState('qwen2.5:1.5b');
@@ -240,7 +244,7 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
             currentDocument: f.name,
             elapsedMs: Math.round(performance.now() - t0),
           }));
-        });
+        }, ocrStrategy);
         existingHashes.add(parsed.sha256);
         added.push(parsed);
       } catch {
@@ -561,6 +565,8 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
         setSelectedRowIds,
         mode,
         setMode,
+        ocrStrategy,
+        setOcrStrategy,
         ocrLang,
         setOcrLang,
         ollamaUrl,

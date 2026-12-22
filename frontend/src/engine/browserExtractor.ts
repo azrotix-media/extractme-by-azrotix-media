@@ -5,6 +5,12 @@ import { createWorker } from 'tesseract.js';
 import * as XLSX from 'xlsx';
 import type { SchemaFieldDef } from '../types';
 import { extractWithLocalOllama, type ProcessingMode } from './aiProviders';
+import { assessCanvasQuality, type DocumentQualityProfile } from './imageQuality';
+import { restoreCanvas, type RestorationPreset } from './imageRestoration';
+import { applyContextAwareOcrCorrection, scoreOcrPass } from './ocrCorrection';
+import { segmentTextLineRegions } from './handwritingEngine';
+
+export type OcrStrategy = 'fast' | 'smart' | 'deep' | 'handwriting';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -20,6 +26,10 @@ export interface BrowserPage {
   text: string;
   lines: SpatialLine[];
   previewDataUrl?: string;
+  enhancedDataUrl?: string;
+  quality?: DocumentQualityProfile;
+  ocrPassUsed?: string;
+  handwritingLinesCount?: number;
   engine: 'direct_text' | 'tesseract_js';
   meanConfidence: number;
 }
@@ -40,6 +50,7 @@ export interface BrowserDocument {
 export interface BrowserExtractedCell {
   value: string | null;
   originalValue: string | null;
+  correctionNote?: string;
   isEdited: boolean;
   confidence: number | null;
   method: string;
@@ -175,11 +186,92 @@ async function ocrCanvasOrImage(source: string | HTMLCanvasElement, lang = 'eng'
   }
 }
 
+async function runAdaptiveOcrOnCanvas(
+  canvas: HTMLCanvasElement,
+  lang: string,
+  strategy: OcrStrategy
+): Promise<{
+  text: string;
+  confidence: number;
+  quality: DocumentQualityProfile;
+  enhancedDataUrl?: string;
+  passUsed: string;
+  handwritingLinesCount?: number;
+}> {
+  const quality = assessCanvasQuality(canvas);
+  const effective = strategy === 'smart' && quality.recommendedMode !== 'fast' ? quality.recommendedMode : strategy;
+
+  if (effective === 'handwriting') {
+    const regions = segmentTextLineRegions(canvas);
+    const hwCount = regions.filter((r) => r.regionType === 'potential_handwriting').length;
+    if (regions.length > 0 && regions.length <= 45) {
+      const worker = await createWorker(lang);
+      try {
+        const lineTexts: string[] = [];
+        const confs: number[] = [];
+        for (const reg of regions) {
+          const restored = restoreCanvas(reg.canvas, 'contrast', quality);
+          const { data } = await worker.recognize(restored);
+          const t = (data.text || '').trim();
+          if (t) {
+            lineTexts.push(t);
+            confs.push(data.confidence || 70);
+          }
+        }
+        const meanConf = confs.length ? Math.round(confs.reduce((a, b) => a + b, 0) / confs.length) : 65;
+        return {
+          text: lineTexts.join('\n'),
+          confidence: meanConf,
+          quality,
+          enhancedDataUrl: restoreCanvas(canvas, 'contrast', quality).toDataURL('image/png'),
+          passUsed: `handwriting_segmented (${regions.length} lines)`,
+          handwritingLinesCount: hwCount,
+        };
+      } finally {
+        await worker.terminate();
+      }
+    }
+  }
+
+  // Pass 1: Original canvas
+  const base = await ocrCanvasOrImage(canvas, lang);
+  let bestText = base.text;
+  let bestConf = base.confidence;
+  let bestScore = scoreOcrPass(base.text, base.confidence);
+  let passUsed = 'original';
+  let enhancedDataUrl: string | undefined;
+
+  // Multi-pass restoration only when needed
+  if (effective !== 'fast' && (bestConf < 78 || bestText.length < 25)) {
+    const presets: RestorationPreset[] = [];
+    if (quality.hasShadowOrUnevenLighting) presets.push('shadow_norm');
+    presets.push('contrast');
+    if (quality.blurSeverity !== 'sharp' || effective === 'deep') presets.push('sharpen');
+    if (effective === 'deep') presets.push('otsu_binary');
+
+    for (const preset of presets) {
+      const restored = restoreCanvas(canvas, preset, quality);
+      const res = await ocrCanvasOrImage(restored, lang);
+      const sc = scoreOcrPass(res.text, res.confidence);
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestText = res.text;
+        bestConf = res.confidence;
+        passUsed = preset;
+        enhancedDataUrl = restored.toDataURL('image/png');
+      }
+    }
+  }
+
+  return { text: bestText, confidence: bestConf, quality, enhancedDataUrl, passUsed };
+}
+
 export async function parseBrowserDocument(
   file: File,
   existingHashes: Set<string>,
   ocrLang = 'eng',
-  onProgress?: (msg: string) => void
+  onProgress?: (msg: string) => void,
+  ocrStrategy: OcrStrategy = 'smart'
 ): Promise<BrowserDocument> {
   const ext = (file.name.split('.').pop() || '').toLowerCase();
   const sha256 = await sha256File(file);
@@ -216,31 +308,50 @@ export async function parseBrowserDocument(
           meanConfidence: 99,
         });
       } else {
-        onProgress?.(`Running Tesseract OCR on ${file.name} (page ${i}/${pdf.numPages})...`);
-        const ocr = await ocrCanvasOrImage(canvas, ocrLang);
+        onProgress?.(`Running adaptive OCR on ${file.name} (page ${i}/${pdf.numPages})...`);
+        const ocr = await runAdaptiveOcrOnCanvas(canvas, ocrLang, ocrStrategy);
         pages.push({
           pageNumber: i,
           text: ocr.text,
           lines: reconstructLinesFromText(ocr.text),
           previewDataUrl,
+          enhancedDataUrl: ocr.enhancedDataUrl,
+          quality: ocr.quality,
+          ocrPassUsed: ocr.passUsed,
+          handwritingLinesCount: ocr.handwritingLinesCount,
           engine: 'tesseract_js',
           meanConfidence: ocr.confidence,
         });
       }
     }
   } else if (['png', 'jpg', 'jpeg', 'webp', 'bmp'].includes(ext)) {
-    onProgress?.(`Running Tesseract OCR on ${file.name}...`);
+    onProgress?.(`Assessing quality & running adaptive OCR on ${file.name}...`);
     const dataUrl = await new Promise<string>((resolve) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));
       reader.readAsDataURL(file);
     });
-    const ocr = await ocrCanvasOrImage(dataUrl, ocrLang);
+    const imgEl = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const im = new Image();
+      im.onload = () => resolve(im);
+      im.onerror = reject;
+      im.src = dataUrl;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = imgEl.naturalWidth || imgEl.width;
+    canvas.height = imgEl.naturalHeight || imgEl.height;
+    canvas.getContext('2d')!.drawImage(imgEl, 0, 0);
+
+    const ocr = await runAdaptiveOcrOnCanvas(canvas, ocrLang, ocrStrategy);
     pages.push({
       pageNumber: 1,
       text: ocr.text,
       lines: reconstructLinesFromText(ocr.text),
       previewDataUrl: dataUrl,
+      enhancedDataUrl: ocr.enhancedDataUrl,
+      quality: ocr.quality,
+      ocrPassUsed: ocr.passUsed,
+      handwritingLinesCount: ocr.handwritingLinesCount,
       engine: 'tesseract_js',
       meanConfidence: ocr.confidence,
     });
@@ -524,6 +635,17 @@ export async function extractDocumentInBrowser(
     }
 
     if (best) {
+      if (best.value) {
+        const corr = applyContextAwareOcrCorrection(best.value, f.data_type);
+        if (corr.wasModified || corr.requiresVerification) {
+          best.originalValue = corr.originalValue;
+          best.value = corr.correctedValue;
+          best.correctionNote = corr.correctionNote;
+          if (corr.requiresVerification && best.reviewStatus === 'verified') {
+            best.reviewStatus = 'review_suggested';
+          }
+        }
+      }
       cells[key] = best;
     } else {
       missingFields.push({ ...f, key });

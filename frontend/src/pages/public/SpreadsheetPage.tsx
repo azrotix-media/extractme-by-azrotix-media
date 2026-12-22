@@ -265,14 +265,33 @@ export const SpreadsheetPage: React.FC = () => {
               <div className="rounded border border-[#E4E4E7] bg-[#F8F9FB] p-2.5 space-y-1 dark:border-zinc-800 dark:bg-zinc-950">
                 <div><span className="text-[#71717A]">Field:</span> <strong>{selectedCell.fieldName}</strong></div>
                 <div><span className="text-[#71717A]">Value:</span> {selectedCell.cell.value ?? 'null (not found)'}</div>
+                {selectedCell.cell.correctionNote && (
+                  <div className="text-[11px] text-[#D97706]">{selectedCell.cell.correctionNote} (Orig: {selectedCell.cell.originalValue})</div>
+                )}
                 <div><span className="text-[#71717A]">Confidence:</span> {selectedCell.cell.confidence ? `${selectedCell.cell.confidence}%` : 'N/A'} ({selectedCell.cell.method})</div>
+                {activePage?.quality && (
+                  <div className="text-[10px] text-[#71717A]">
+                    Quality: {activePage.quality.blurSeverity} (Laplacian {activePage.quality.laplacianVariance}) · Pass: {activePage.ocrPassUsed}
+                  </div>
+                )}
               </div>
               {selectedCell.cell.rawSourceText && (
                 <div className="rounded border border-emerald-200 bg-emerald-50/70 p-2.5 font-mono text-[11px] dark:border-emerald-900 dark:bg-emerald-950/30">
                   {selectedCell.cell.rawSourceText}
                 </div>
               )}
-              {activePage?.previewDataUrl ? (
+              {activePage?.previewDataUrl && activePage?.enhancedDataUrl ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <div className="text-[10px] text-[#71717A] mb-1">Original</div>
+                    <img src={activePage.previewDataUrl} alt="Original page" className="w-full rounded border border-[#E4E4E7] dark:border-zinc-800" />
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-[#166534] mb-1">Restored ({activePage.ocrPassUsed})</div>
+                    <img src={activePage.enhancedDataUrl} alt="Enhanced page" className="w-full rounded border border-[#166534] dark:border-emerald-700" />
+                  </div>
+                </div>
+              ) : activePage?.previewDataUrl ? (
                 <img src={activePage.previewDataUrl} alt="Page preview" className="w-full rounded border border-[#E4E4E7] dark:border-zinc-800" />
               ) : (
                 activePage?.text && (

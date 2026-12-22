@@ -31,6 +31,8 @@ export const WorkspacePage: React.FC = () => {
     rows,
     mode,
     setMode,
+    ocrStrategy,
+    setOcrStrategy,
     ocrLang,
     setOcrLang,
     capabilities,
@@ -417,6 +419,18 @@ export const WorkspacePage: React.FC = () => {
                   <option value="local_ollama">Local AI (Ollama {capabilities?.ollamaAvailable ? 'Ready' : 'Offline'})</option>
                 </select>
               </label>
+
+              <select
+                value={ocrStrategy}
+                onChange={(e) => setOcrStrategy(e.target.value as any)}
+                className="rounded border border-[#E4E4E7] bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-950"
+                title="Image Restoration & OCR Strategy"
+              >
+                <option value="fast">Fast (Clean Docs)</option>
+                <option value="smart">Smart (Auto Quality + Adaptive)</option>
+                <option value="deep">Deep Scan (Multi-Pass Restoration)</option>
+                <option value="handwriting">Handwriting (Line Segmentation)</option>
+              </select>
 
               <select
                 value={ocrLang}
