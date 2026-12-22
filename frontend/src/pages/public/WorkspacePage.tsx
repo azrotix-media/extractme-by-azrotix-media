@@ -38,6 +38,7 @@ export const WorkspacePage: React.FC = () => {
     setOcrStrategy,
     ocrLang,
     setOcrLang,
+    t,
     capabilities,
     processing,
     addFiles,
@@ -105,9 +106,9 @@ export const WorkspacePage: React.FC = () => {
       {/* Header & Pipeline Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight">Document Intelligence Workspace</h1>
+          <h1 className="text-lg font-semibold tracking-tight">{t.appTitle}</h1>
           <p className="text-xs text-[#71717A] dark:text-zinc-400">
-            Drop any folder, ZIP archive, or document batch — DocGrid discovers fields locally in your browser.
+            {t.appSubtitle}
           </p>
         </div>
         {rows.length > 0 && (
@@ -173,7 +174,7 @@ export const WorkspacePage: React.FC = () => {
       <SpotlightCard className="p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold">Stage A: Documents &amp; Discovery</h2>
+            <h2 className="text-sm font-semibold">{t.stageAUpload}</h2>
             <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-[#71717A] dark:bg-zinc-800 dark:text-zinc-300">
               {docs.length} loaded
             </span>
@@ -183,7 +184,7 @@ export const WorkspacePage: React.FC = () => {
             disabled={processing.active}
             className="dg-btn text-xs font-medium text-[#166534] hover:underline disabled:opacity-50 dark:text-emerald-400"
           >
-            Load Mixed Synthetic Folder (Invoice + Marksheet + Resume)
+            {t.loadSamples}
           </button>
         </div>
 
@@ -524,7 +525,7 @@ export const WorkspacePage: React.FC = () => {
               className="dg-btn inline-flex items-center gap-1.5 rounded-lg bg-[#166534] px-4 py-2 text-xs font-medium text-white shadow-sm hover:bg-[#14532D] disabled:opacity-40"
             >
               <CheckCircle2 className="h-4 w-4" />
-              Start Extraction
+              {t.startExtraction}
             </button>
           </div>
         </div>

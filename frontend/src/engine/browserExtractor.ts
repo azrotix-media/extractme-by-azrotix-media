@@ -9,6 +9,7 @@ import { assessCanvasQuality, type DocumentQualityProfile } from './imageQuality
 import { restoreCanvas, type RestorationPreset } from './imageRestoration';
 import { applyContextAwareOcrCorrection, scoreOcrPass } from './ocrCorrection';
 import { segmentTextLineRegions } from './handwritingEngine';
+import { getMultilingualAliases, normalizeDevanagariNumerals, normalizeMultilingualLabel } from './multilingual';
 
 export type OcrStrategy = 'fast' | 'smart' | 'deep' | 'handwriting';
 
@@ -423,11 +424,7 @@ const ALIAS_GROUPS: string[][] = [
 ];
 
 function normalizeLabel(s: string): string {
-  return s
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return normalizeMultilingualLabel(s);
 }
 
 function expandAbbrev(s: string): string {
@@ -451,19 +448,20 @@ function tokenSimilarity(a: string, b: string): number {
 }
 
 function matchLabelScore(candidate: string, targets: string[]): { score: number; stage: string; alias: string } {
-  const candNorm = normalizeLabel(candidate);
+  const expandedTargets = Array.from(new Set(targets.flatMap((t) => [t, ...getMultilingualAliases(t)])));
+  const candNorm = normalizeMultilingualLabel(candidate);
   const candExp = expandAbbrev(candidate);
 
-  for (const t of targets) {
+  for (const t of expandedTargets) {
     if (candidate.trim().toLowerCase() === t.trim().toLowerCase()) return { score: 100, stage: 'exact', alias: t };
   }
-  for (const t of targets) {
-    if (candNorm && candNorm === normalizeLabel(t)) return { score: 97, stage: 'normalized', alias: t };
+  for (const t of expandedTargets) {
+    if (candNorm && candNorm === normalizeMultilingualLabel(t)) return { score: 97, stage: 'cross_lang_or_norm', alias: t };
   }
-  for (const t of targets) {
+  for (const t of expandedTargets) {
     if (candExp && candExp === expandAbbrev(t)) return { score: 94, stage: 'abbreviation', alias: t };
   }
-  for (const t of targets) {
+  for (const t of expandedTargets) {
     const tExp = expandAbbrev(t);
     if (ALIAS_GROUPS.some((g) => g.includes(candExp) && g.includes(tExp))) {
       return { score: 92, stage: 'alias', alias: t };
@@ -471,7 +469,7 @@ function matchLabelScore(candidate: string, targets: string[]): { score: number;
   }
   let best = 0;
   let bestT = '';
-  for (const t of targets) {
+  for (const t of expandedTargets) {
     const r = Math.max(tokenSimilarity(candNorm, t), tokenSimilarity(candExp, expandAbbrev(t)));
     if (r > best) {
       best = r;
@@ -767,7 +765,7 @@ export function exportRowsInBrowser(
   XLSX.utils.book_append_sheet(wb, ws, 'Extracted Data');
 
   if (format === 'csv') {
-    const csv = XLSX.utils.sheet_to_csv(ws);
+    const csv = '\uFEFF' + XLSX.utils.sheet_to_csv(ws);
     triggerDownload(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), `${filenameBase}.csv`);
   } else {
     XLSX.writeFile(wb, `${filenameBase}.xlsx`);

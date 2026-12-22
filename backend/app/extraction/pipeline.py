@@ -14,6 +14,7 @@ from rapidfuzz import fuzz
 
 from app.core.config import settings
 from app.extraction.layout import reconstruct_lines_from_text, reconstruct_lines_from_words
+from app.extraction.multilingual import find_cross_lang_concept, normalize_multilingual_label
 from app.local_ai.ollama_client import extract_fields_with_ollama
 from app.ocr.engine import compute_image_quality, render_pdf_pages, run_ocr_on_image
 
@@ -77,47 +78,54 @@ ALIAS_GROUPS = [
 
 
 def _normalize_label(text: str) -> str:
-    cleaned = re.sub(r"[^a-z0-9\s]", " ", text.lower())
-    return re.sub(r"\s+", " ", cleaned).strip()
+    return normalize_multilingual_label(text)
 
 
 def _expand_abbreviations(text: str) -> str:
-    tokens = _normalize_label(text).split()
+    tokens = normalize_multilingual_label(text).split()
     return " ".join(ABBREV_MAP.get(t, t) for t in tokens)
 
 
 def _match_label_score(candidate_label: str, target_labels: List[str]) -> Tuple[int, str, str]:
     """
-    Multi-stage label matcher returning (score 0-100, stage_name, matched_target).
+    Multi-stage multilingual label matcher returning (score 0-100, stage_name, matched_target).
     """
+    expanded = list(target_labels)
+    for t in target_labels:
+        concept = find_cross_lang_concept(t)
+        if concept:
+            expanded.extend(concept["aliases"])  # type: ignore[arg-type]
+
     cand_raw = candidate_label.strip()
-    cand_norm = _normalize_label(cand_raw)
+    cand_norm = normalize_multilingual_label(cand_raw)
     cand_exp = _expand_abbreviations(cand_raw)
 
-    for tgt in target_labels:
+    for tgt in expanded:
         if cand_raw.lower() == tgt.lower():
             return 100, "exact", tgt
-    for tgt in target_labels:
-        if cand_norm and cand_norm == _normalize_label(tgt):
-            return 97, "normalized", tgt
-    for tgt in target_labels:
+    for tgt in expanded:
+        if cand_norm and cand_norm == normalize_multilingual_label(tgt):
+            return 97, "cross_lang_or_norm", tgt
+    for tgt in expanded:
         if cand_exp and cand_exp == _expand_abbreviations(tgt):
             return 94, "abbreviation", tgt
 
-    # Alias group match
-    for tgt in target_labels:
+    for tgt in expanded:
         tgt_exp = _expand_abbreviations(tgt)
         for grp in ALIAS_GROUPS:
             if cand_exp in grp and tgt_exp in grp:
                 return 92, "alias", tgt
 
-    # Fuzzy match
     best_fuzz = 0
     best_tgt = ""
-    for tgt in target_labels:
+    for tgt in expanded:
+        t_norm = normalize_multilingual_label(tgt)
+        t_exp = _expand_abbreviations(tgt)
+        if not cand_norm or not t_norm:
+            continue
         r = max(
-            fuzz.token_sort_ratio(cand_norm, _normalize_label(tgt)),
-            fuzz.token_sort_ratio(cand_exp, _expand_abbreviations(tgt)),
+            fuzz.token_sort_ratio(cand_norm, t_norm),
+            fuzz.token_sort_ratio(cand_exp, t_exp) if (cand_exp and t_exp) else 0,
         )
         if r > best_fuzz:
             best_fuzz = int(r)

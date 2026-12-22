@@ -29,7 +29,7 @@ import { DocGridLogo } from '../pages/LandingPage';
 
 export const PublicShellLayout: React.FC = () => {
   const { darkMode, toggleDarkMode } = useAuth();
-  const { docs, rows, clearAllData, capabilities } = useBrowserSession();
+  const { docs, rows, clearAllData, capabilities, uiLang, setUiLang, t } = useBrowserSession();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -43,14 +43,14 @@ export const PublicShellLayout: React.FC = () => {
   const location = useLocation();
 
   const navItems = [
-    { to: '/', label: 'Workspace', icon: Sparkles, end: true },
-    { to: '/spreadsheet', label: 'Spreadsheet', icon: FileSpreadsheet, badge: rows.length || undefined },
-    { to: '/documents', label: 'Documents', icon: FileText, badge: docs.length || undefined },
-    { to: '/templates', label: 'Templates', icon: LayoutTemplate },
-    { to: '/exports', label: 'Export Center', icon: Download },
-    { to: '/models', label: 'Local AI Models', icon: Cpu },
-    { to: '/downloads', label: 'Install & App', icon: HardDriveDownload },
-    { to: '/about', label: 'Product & Demo', icon: Info },
+    { to: '/', label: t.navWorkspace, icon: Sparkles, end: true },
+    { to: '/spreadsheet', label: t.navSpreadsheet, icon: FileSpreadsheet, badge: rows.length || undefined },
+    { to: '/documents', label: t.navDocuments, icon: FileText, badge: docs.length || undefined },
+    { to: '/templates', label: t.navTemplates, icon: LayoutTemplate },
+    { to: '/exports', label: t.navExports, icon: Download },
+    { to: '/models', label: t.navModels, icon: Cpu },
+    { to: '/downloads', label: t.navDownloads, icon: HardDriveDownload },
+    { to: '/about', label: t.navAbout, icon: Info },
   ];
 
   // Global keyboard shortcuts: Ctrl+K for command menu, ? for shortcuts
@@ -173,6 +173,17 @@ export const PublicShellLayout: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 text-xs">
+            <select
+              value={uiLang}
+              onChange={(e) => setUiLang(e.target.value as any)}
+              aria-label="Interface Language"
+              className="rounded-md border border-[#E4E4E7] bg-white px-2 py-1 text-[11px] font-medium dark:border-zinc-700 dark:bg-zinc-950"
+            >
+              <option value="auto">Auto (EN/HI)</option>
+              <option value="en">English</option>
+              <option value="hi">हिंदी</option>
+            </select>
+
             <button
               onClick={() => setGuideOpen(true)}
               className="hidden sm:inline-flex items-center gap-1 rounded-md border border-[#E4E4E7] px-2.5 py-1 font-medium text-[#18181B] hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
@@ -227,6 +238,27 @@ export const PublicShellLayout: React.FC = () => {
         {/* Page Content with smooth entrance */}
         <main key={location.pathname} className="dg-page-enter flex-1 overflow-y-auto p-3 sm:p-5 pb-20 md:pb-5">
           <Outlet />
+          <footer className="mt-10 border-t border-[#E4E4E7] pt-3 pb-2 text-center text-[11px] text-[#71717A] dark:border-zinc-800 dark:text-zinc-500">
+            <span>Dev by </span>
+            <a
+              href="https://azrotixmedia.in"
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-[#166534] hover:underline dark:text-emerald-400"
+            >
+              Azrotix Media
+            </a>
+            <span> · Visit </span>
+            <a
+              href="https://azrotixmedia.in"
+              target="_blank"
+              rel="noreferrer"
+              className="hover:underline"
+            >
+              azrotixmedia.in
+            </a>
+            <span> for more details</span>
+          </footer>
         </main>
 
         {/* Mobile Bottom Navigation */}

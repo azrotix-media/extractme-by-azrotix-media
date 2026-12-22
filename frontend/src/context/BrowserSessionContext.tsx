@@ -14,6 +14,7 @@ import {
 } from '../engine/fieldDiscovery';
 import { detectBrowserCapabilities, type ProcessingMode, type ProviderCapabilities } from '../engine/aiProviders';
 import { useToast } from '../components/Toast';
+import { resolveUiLanguage, TRANSLATIONS, type UiLanguage } from '../i18n/translations';
 import type { SchemaFieldDef } from '../types';
 
 export interface LocalTemplate {
@@ -109,6 +110,9 @@ interface BrowserSessionContextValue {
   setOcrStrategy: (s: OcrStrategy) => void;
   ocrLang: string;
   setOcrLang: (l: string) => void;
+  uiLang: UiLanguage;
+  setUiLang: (l: UiLanguage) => void;
+  t: (typeof TRANSLATIONS)['en'] | (typeof TRANSLATIONS)['hi'];
   ollamaUrl: string;
   setOllamaUrl: (u: string) => void;
   ollamaModel: string;
@@ -152,6 +156,8 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
   const [mode, setMode] = useState<ProcessingMode>('basic');
   const [ocrStrategy, setOcrStrategy] = useState<OcrStrategy>('smart');
   const [ocrLang, setOcrLang] = useState('eng');
+  const [uiLang, setUiLang] = useState<UiLanguage>('auto');
+  const t = TRANSLATIONS[resolveUiLanguage(uiLang)];
   const [ollamaUrl, setOllamaUrl] = useState('http://127.0.0.1:11434');
   const [ollamaModel, setOllamaModel] = useState('qwen2.5:1.5b');
   const [capabilities, setCapabilities] = useState<ProviderCapabilities | null>(null);
@@ -569,6 +575,9 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
         setOcrStrategy,
         ocrLang,
         setOcrLang,
+        uiLang,
+        setUiLang,
+        t,
         ollamaUrl,
         setOllamaUrl,
         ollamaModel,

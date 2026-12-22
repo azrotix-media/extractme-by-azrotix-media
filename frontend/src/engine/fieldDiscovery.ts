@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import type { SchemaFieldDef } from '../types';
 import { reconstructLinesFromText, type BrowserDocument } from './browserExtractor';
+import { findCrossLangConcept, normalizeMultilingualLabel } from './multilingual';
 
 export interface DiscoveredField {
   id: string;
@@ -154,9 +155,13 @@ function canonicalTokens(label: string): string[] {
 }
 
 function areLabelsSemanticallyEquivalent(a: string, b: string): boolean {
+  const cA = findCrossLangConcept(a);
+  const cB = findCrossLangConcept(b);
+  if (cA && cB && cA.canonicalEn === cB.canonicalEn) return true;
+
   const ta = canonicalTokens(a);
   const tb = canonicalTokens(b);
-  if (!ta.length || !tb.length) return false;
+  if (!ta.length || !tb.length) return normalizeMultilingualLabel(a) === normalizeMultilingualLabel(b);
 
   const setA = new Set(ta);
   const setB = new Set(tb);
@@ -178,7 +183,7 @@ function validateCandidateLabel(label: string, value: string): { ok: boolean; re
   if (label.split(/\s+/).length > 5) return { ok: false, reason: 'too_many_words_prose' };
   if (BOILERPLATE_RE.test(label)) return { ok: false, reason: 'boilerplate_or_page_number' };
   if (/^\d+([./-]\d+)*$/.test(label)) return { ok: false, reason: 'standalone_number' };
-  if (!/[A-Za-z]{2,}/.test(label)) return { ok: false, reason: 'no_alphabetic_word' };
+  if (!/[A-Za-z\u0900-\u097F]{2,}/.test(label)) return { ok: false, reason: 'no_alphabetic_word' };
   if (value.length > 160) return { ok: false, reason: 'value_too_long_paragraph' };
   return { ok: true, reason: 'ok' };
 }
@@ -266,7 +271,7 @@ export function discoverFieldsFromDocuments(
       for (const lineObj of lines) {
         const line = lineObj.text;
 
-        const kv = line.match(/^([A-Za-z][A-Za-z0-9\s./#&()-]{1,48}?)\s*[:=]\s*(.+)$/);
+        const kv = line.match(/^([A-Za-z\u0900-\u097F][A-Za-z0-9\u0900-\u097F\s./#&()-]{1,48}?)\s*[:=]\s*(.+)$/);
         if (kv) {
           registerCandidate(kv[1], kv[2], doc, cat, page.meanConfidence, 92);
           continue;
@@ -276,7 +281,7 @@ export function discoverFieldsFromDocuments(
           for (let c = 0; c < lineObj.columns.length - 1; c++) {
             const leftCol = lineObj.columns[c].replace(/[:-]+$/, '').trim();
             const rightCol = lineObj.columns[c + 1].trim();
-            if (/^[A-Za-z]/.test(leftCol)) {
+            if (/^[A-Za-z\u0900-\u097F]/.test(leftCol)) {
               registerCandidate(leftCol, rightCol, doc, cat, page.meanConfidence, 84);
             }
           }
@@ -301,7 +306,9 @@ export function discoverFieldsFromDocuments(
 
   for (const c of clusters) {
     const topCat = Object.entries(c.categories).sort((a, b) => b[1] - a[1])[0]?.[0] || 'general_document';
-    const baseKey = c.displayName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'field';
+    const concept = findCrossLangConcept(c.displayName);
+    const rawForKey = concept ? concept.canonicalEn : c.displayName;
+    const baseKey = rawForKey.toLowerCase().replace(/[^a-z0-9\u0900-\u097F]+/g, '_').replace(/^_|_$/g, '') || 'field';
     let key = baseKey;
     let idx = 2;
     while (usedKeys.has(key)) key = `${baseKey}_${idx++}`;

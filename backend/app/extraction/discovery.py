@@ -5,6 +5,7 @@ import uuid
 from typing import Any, Dict, List, Set, Tuple
 
 from app.extraction.layout import reconstruct_lines_from_text
+from app.extraction.multilingual import find_cross_lang_concept, normalize_multilingual_label
 from app.extraction.pipeline import classify_document
 
 
@@ -55,10 +56,14 @@ def _canonical_tokens(label: str) -> List[str]:
 
 
 def are_labels_equivalent(a: str, b: str) -> bool:
+    ca = find_cross_lang_concept(a)
+    cb = find_cross_lang_concept(b)
+    if ca and cb and ca["en"] == cb["en"]:
+        return True
     ta = _canonical_tokens(a)
     tb = _canonical_tokens(b)
     if not ta or not tb:
-        return False
+        return normalize_multilingual_label(a) == normalize_multilingual_label(b)
     sa, sb = set(ta), set(tb)
     for x, y in CONFLICT_PAIRS:
         if (x in sa and y in sb) or (y in sa and x in sb):
@@ -103,7 +108,7 @@ def _validate_candidate_label(label: str, value: str) -> Tuple[bool, str]:
         return False, "boilerplate_or_page_number"
     if re.match(r"^\d+([./-]\d+)*$", label):
         return False, "standalone_number"
-    if not re.search(r"[A-Za-z]{2,}", label):
+    if not re.search(r"[A-Za-z\u0900-\u097F]{2,}", label):
         return False, "no_alphabetic_word"
     if len(value) > 160:
         return False, "value_too_long_paragraph"
@@ -169,7 +174,7 @@ def discover_fields_inventory(
             cols = line_obj.get("columns", [line])
 
             # 1. Punctuation Key-Value (Label: Value)
-            kv = re.match(r"^([A-Za-z][A-Za-z0-9\s./#&()-]{1,48}?)\s*[:=]\s*(.+)$", line)
+            kv = re.match(r"^([A-Za-z\u0900-\u097F][A-Za-z0-9\u0900-\u097F\s./#&()-]{1,48}?)\s*[:=]\s*(.+)$", line)
             if kv:
                 register(kv.group(1), kv.group(2), doc["id"], doc["filename"], cat, conf, struct_bonus=92)
                 continue
@@ -179,7 +184,7 @@ def discover_fields_inventory(
                 for c_idx in range(len(cols) - 1):
                     left_col = cols[c_idx].rstrip(":-").strip()
                     right_col = cols[c_idx + 1].strip()
-                    if re.match(r"^[A-Za-z]", left_col):
+                    if re.match(r"^[A-Za-z\u0900-\u097F]", left_col):
                         register(left_col, right_col, doc["id"], doc["filename"], cat, conf, struct_bonus=84)
 
             # 3. Pipe-delimited table header
@@ -196,7 +201,9 @@ def discover_fields_inventory(
 
     for c in clusters:
         top_cat = max(c["categories"].items(), key=lambda x: x[1])[0]
-        base_key = re.sub(r"[^a-z0-9]+", "_", c["display_name"].lower()).strip("_") or "field"
+        concept = find_cross_lang_concept(c["display_name"])
+        raw_for_key = concept["en"] if concept else c["display_name"]
+        base_key = re.sub(r"[^\w]+", "_", str(raw_for_key).lower()).strip("_") or "field"
         key = base_key
         n = 2
         while key in used_keys:

@@ -4,6 +4,7 @@ import * as XLSX from 'xlsx';
 import { CheckCircle2, Download, FileSpreadsheet, RefreshCw } from 'lucide-react';
 import { useBrowserSession } from '../../context/BrowserSessionContext';
 import { sanitizeSpreadsheetValue } from '../../engine/browserExtractor';
+import { findCrossLangConcept } from '../../engine/multilingual';
 import { useToast } from '../../components/Toast';
 
 export const ExportCenterPage: React.FC = () => {
@@ -20,6 +21,7 @@ export const ExportCenterPage: React.FC = () => {
   const [includeSource, setIncludeSource] = useState(true);
   const [includeConfidence, setIncludeConfidence] = useState(false);
   const [onlyVerified, setOnlyVerified] = useState(false);
+  const [headingLang, setHeadingLang] = useState<'original' | 'en' | 'hi' | 'bilingual'>('original');
   const [lastExport, setLastExport] = useState<{ name: string; count: number; error?: string } | null>(null);
 
   const exportRows = useMemo(() => {
@@ -88,13 +90,23 @@ export const ExportCenterPage: React.FC = () => {
         return;
       }
 
+      const formatHeading = (name: string) => {
+        if (headingLang === 'original') return name;
+        const c = findCrossLangConcept(name);
+        if (!c) return name;
+        if (headingLang === 'en') return c.canonicalEn;
+        if (headingLang === 'hi') return c.canonicalHi;
+        return `${c.canonicalEn} (${c.canonicalHi})`;
+      };
+
       const sheetData = exportRows.map((r) => {
         const rowObj: Record<string, string | number | null> = {};
         if (includeSource) rowObj['Source File'] = sanitizeSpreadsheetValue(r.filename);
         for (const f of activeFields) {
           const k = f.key || f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-          rowObj[f.name] = sanitizeSpreadsheetValue(r.cells[k]?.value);
-          if (includeConfidence) rowObj[`${f.name} Confidence`] = r.cells[k]?.confidence ?? null;
+          const colTitle = formatHeading(f.name);
+          rowObj[colTitle] = sanitizeSpreadsheetValue(r.cells[k]?.value);
+          if (includeConfidence) rowObj[`${colTitle} Confidence`] = r.cells[k]?.confidence ?? null;
         }
         rowObj['Review Status'] = r.reviewStatus;
         return rowObj;
@@ -210,6 +222,19 @@ export const ExportCenterPage: React.FC = () => {
           </div>
 
           <div className="space-y-2 border-t border-[#E4E4E7] pt-3 dark:border-zinc-800">
+            <div>
+              <label className="block font-medium mb-1">Column Heading Language</label>
+              <select
+                value={headingLang}
+                onChange={(e) => setHeadingLang(e.target.value as any)}
+                className="w-full rounded border border-[#E4E4E7] bg-white px-2.5 py-1.5 dark:border-zinc-700 dark:bg-zinc-950"
+              >
+                <option value="original">Original Document Language</option>
+                <option value="en">English Column Headings</option>
+                <option value="hi">Hindi Column Headings (हिंदी)</option>
+                <option value="bilingual">Bilingual Headings (EN / हिंदी)</option>
+              </select>
+            </div>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={includeSource} onChange={(e) => setIncludeSource(e.target.checked)} />
               Include source filenames
