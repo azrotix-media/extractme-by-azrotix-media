@@ -24,6 +24,57 @@ const queryClient = new QueryClient({
   },
 });
 
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Unexpected rendering error' };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-[#EFEFED] p-6 text-[#121212]">
+          <div className="max-w-md rounded-3xl bg-white p-6 shadow-xl">
+            <h1 className="text-lg font-bold">Something went wrong</h1>
+            <p className="mt-2 text-xs text-zinc-600">{this.state.message}</p>
+            <div className="mt-5 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="rounded-full bg-[#121212] px-4 py-2 text-xs font-semibold text-white"
+              >
+                Reload App
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    indexedDB.deleteDatabase('extractme_session_db');
+                  } catch {
+                    // Ignore
+                  }
+                  window.location.reload();
+                }}
+                className="rounded-full border border-zinc-300 px-4 py-2 text-xs font-semibold"
+              >
+                Reset Local Session
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
   if (loading) {
@@ -37,7 +88,8 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
 export function App() {
   return (
-    <QueryClientProvider client={queryClient}>
+    <AppErrorBoundary>
+      <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <ToastProvider>
           <BrowserSessionProvider>
@@ -92,6 +144,7 @@ export function App() {
         </ToastProvider>
       </AuthProvider>
     </QueryClientProvider>
+    </AppErrorBoundary>
   );
 }
 

@@ -1,6 +1,12 @@
 import JSZip from 'jszip';
 import type { SchemaFieldDef } from '../types';
-import { reconstructLinesFromText, type BrowserDocument } from './browserExtractor';
+import {
+  extractMatrixRowPairs,
+  extractMultiKvPairs,
+  extractSemesterMetrics,
+  reconstructLinesFromText,
+  type BrowserDocument,
+} from './browserExtractor';
 import { findCrossLangConcept, normalizeMultilingualLabel } from './multilingual';
 
 export interface DiscoveredField {
@@ -265,15 +271,34 @@ export function discoverFieldsFromDocuments(
     const cat = detectDocumentCategory(doc.combinedText);
     doc.category = cat;
 
+    // Register per-semester SGPA columns and Final CGPA when multi-semester grade card is detected
+    const { semSgpa, finalCgpa } = extractSemesterMetrics(doc);
+    for (const s of semSgpa) {
+      registerCandidate(`Sem ${s.sem} SGPA`, s.sgpa, doc, cat, 95, 96);
+    }
+    if (finalCgpa) {
+      registerCandidate('Final CGPA', finalCgpa, doc, cat, 95, 95);
+    }
+
     for (const page of doc.pages) {
       const lines = page.lines?.length ? page.lines : reconstructLinesFromText(page.text);
 
       for (const lineObj of lines) {
         const line = lineObj.text;
 
-        const kv = line.match(/^([A-Za-z\u0900-\u097F][A-Za-z0-9\u0900-\u097F\s./#&()-]{1,48}?)\s*[:=]\s*(.+)$/);
-        if (kv) {
-          registerCandidate(kv[1], kv[2], doc, cat, page.meanConfidence, 92);
+        const multiKvs = extractMultiKvPairs(line);
+        if (multiKvs.length > 0) {
+          for (const kv of multiKvs) {
+            registerCandidate(kv.label, kv.value, doc, cat, page.meanConfidence, 92);
+          }
+          continue;
+        }
+
+        const matrixRows = extractMatrixRowPairs(line);
+        if (matrixRows.length > 0) {
+          for (const mr of matrixRows) {
+            registerCandidate(mr.label, mr.value, doc, cat, page.meanConfidence, 86);
+          }
           continue;
         }
 

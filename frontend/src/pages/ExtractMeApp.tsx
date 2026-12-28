@@ -23,6 +23,7 @@ import {
   Moon,
   MoreHorizontal,
   Plus,
+  Printer,
   RefreshCw,
   ScanLine,
   Search,
@@ -36,7 +37,16 @@ import {
   X,
 } from 'lucide-react';
 import { useBrowserSession } from '../context/BrowserSessionContext';
-import { sanitizeSpreadsheetValue, type BrowserDocument, type BrowserExtractedCell, type BrowserExtractedRow, type OcrStrategy } from '../engine/browserExtractor';
+import {
+  buildExactLayoutGrid,
+  detectDocumentFlags,
+  extractRepeatingTableRows,
+  sanitizeSpreadsheetValue,
+  type BrowserDocument,
+  type BrowserExtractedCell,
+  type BrowserExtractedRow,
+  type OcrStrategy,
+} from '../engine/browserExtractor';
 import type { DiscoveredField } from '../engine/fieldDiscovery';
 import type { ProcessingMode } from '../engine/aiProviders';
 import { findCrossLangConcept } from '../engine/multilingual';
@@ -140,6 +150,11 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
     reprocessDocument,
     persistSession,
     setPersistSession,
+    selfTrainEnabled,
+    setSelfTrainEnabled,
+    learnedRulesCount,
+    trainFromCurrentResults,
+    resetLearnedMemory,
     runDiscovery,
     toggleDiscoveredField,
     selectAllDiscovered,
@@ -208,7 +223,7 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
 
   // Upload & Drag state
   const [dragActive, setDragActive] = useState(false);
-  const [autoExtractOnUpload, setAutoExtractOnUpload] = useState(false);
+  const [autoExtractOnUpload, setAutoExtractOnUpload] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const zipInputRef = useRef<HTMLInputElement>(null);
@@ -228,6 +243,7 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
   const [renameDraft, setRenameDraft] = useState('');
   const [customFieldName, setCustomFieldName] = useState('');
   const [customFieldType, setCustomFieldType] = useState<SchemaFieldDef['data_type']>('text');
+  const [nlPrompt, setNlPrompt] = useState('');
   const [showUncertain, setShowUncertain] = useState(false);
   const [showRejected, setShowRejected] = useState(false);
   const [saveTplOpen, setSaveTplOpen] = useState(false);
@@ -237,9 +253,15 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
   // Results & Verification sheet
   const [resultSearch, setResultSearch] = useState('');
   const [resultFilter, setResultFilter] = useState<'all' | 'review' | 'approved'>('all');
-  const [resultView, setResultView] = useState<'table' | 'cards'>(() =>
+  const [resultView, setResultView] = useState<'table' | 'cards' | 'asis'>(() =>
     typeof window !== 'undefined' && window.innerWidth < 640 ? 'cards' : 'table'
   );
+  const [asIsGrids, setAsIsGrids] = useState<Record<string, string[][]>>({});
+  const [activeAsIsDocId, setActiveAsIsDocId] = useState<string>('');
+  const [rankByScore, setRankByScore] = useState(false);
+  const [findReplaceOpen, setFindReplaceOpen] = useState(false);
+  const [findText, setFindText] = useState('');
+  const [replaceText, setReplaceText] = useState('');
   const [inlineEditCell, setInlineEditCell] = useState<{ rowId: string; key: string } | null>(null);
   const [inlineDraft, setInlineDraft] = useState('');
   const [inspectCell, setInspectCell] = useState<{
@@ -357,16 +379,40 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
     });
   }, [discoveredFields, fieldSearch, categoryFilter]);
 
+  const docFlagsMap = useMemo(() => {
+    const map: Record<string, ReturnType<typeof detectDocumentFlags>> = {};
+    docs.forEach((d) => {
+      map[d.id] = detectDocumentFlags(d);
+    });
+    return map;
+  }, [docs]);
+
+  const getRowScore = useCallback((r: BrowserExtractedRow) => {
+    const priorityKeys = ['final_cgpa', 'cgpa', 'percentage', 'marks_obt', 'total_amount', 'obtained_marks'];
+    for (const pk of priorityKeys) {
+      const cell = Object.entries(r.cells).find(([k]) => k.includes(pk))?.[1];
+      if (cell?.value) {
+        const num = parseFloat(cell.value.replace(/[^0-9.]/g, ''));
+        if (!Number.isNaN(num)) return num;
+      }
+    }
+    return -1;
+  }, []);
+
   const filteredRows = useMemo(() => {
     const q = resultSearch.trim().toLowerCase();
-    return rows.filter((r) => {
+    const list = rows.filter((r) => {
       if (resultFilter === 'review' && r.reviewStatus === 'approved') return false;
       if (resultFilter === 'approved' && r.reviewStatus !== 'approved') return false;
       if (!q) return true;
       if (r.filename.toLowerCase().includes(q)) return true;
       return Object.values(r.cells).some((c) => (c.value || '').toLowerCase().includes(q));
     });
-  }, [rows, resultSearch, resultFilter]);
+    if (rankByScore) {
+      return [...list].sort((a, b) => getRowScore(b) - getRowScore(a));
+    }
+    return list;
+  }, [rows, resultSearch, resultFilter, rankByScore, getRowScore]);
 
   const duplicateValuesByField = useMemo(() => {
     const map: Record<string, Set<string>> = {};
@@ -406,6 +452,283 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
   const handleStartExtraction = async () => {
     await runExtraction();
     setTab('results');
+  };
+
+  const repeatingTable = useMemo(() => {
+    const allRows: Array<Record<string, string>> = [];
+    let headers: string[] = [];
+    for (const d of docs) {
+      const res = extractRepeatingTableRows(d);
+      if (res.rows.length > 0) {
+        if (!headers.length) headers = res.headers;
+        allRows.push(...res.rows);
+      }
+    }
+    return { headers, rows: allRows };
+  }, [docs]);
+
+  const handleApplyNlPrompt = (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = nlPrompt
+      .replace(/^(extract|find|get|pull)\s+/i, '')
+      .replace(/\s+from\s+every\s+.*$/i, '')
+      .trim();
+    if (!raw) return;
+    const requested = raw
+      .split(/,|\band\b|और/i)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 2);
+    if (!requested.length) return;
+
+    let addedCount = 0;
+    let matchedCount = 0;
+    requested.forEach((reqName) => {
+      const normReq = reqName.toLowerCase().replace(/[^a-z0-9\u0900-\u097F]+/g, '');
+      const existing = discoveredFields.find(
+        (df) =>
+          df.displayName.toLowerCase().replace(/[^a-z0-9\u0900-\u097F]+/g, '') === normReq ||
+          df.originalLabels.some((l) => l.toLowerCase().replace(/[^a-z0-9\u0900-\u097F]+/g, '') === normReq)
+      );
+      if (existing) {
+        if (!existing.selected) toggleDiscoveredField(existing.id);
+        matchedCount += 1;
+      } else {
+        const lower = reqName.toLowerCase();
+        const inferredType: SchemaFieldDef['data_type'] = lower.includes('email')
+          ? 'email'
+          : lower.includes('date') || lower.includes('dob')
+            ? 'date'
+            : lower.includes('percent') || lower.includes('%')
+              ? 'percentage'
+              : lower.includes('reg') || lower.includes('id') || lower.includes('no')
+                ? 'identifier'
+                : lower.includes('marks') || lower.includes('cgpa') || lower.includes('sgpa') || lower.includes('credit')
+                  ? 'decimal'
+                  : 'text';
+        addCustomDiscoveredField(reqName, inferredType);
+        addedCount += 1;
+      }
+    });
+    setNlPrompt('');
+    notify('success', `Prompt applied: ${matchedCount} matched, ${addedCount} added`);
+  };
+
+  const activeAsIsDoc = useMemo(
+    () => docs.find((d) => d.id === activeAsIsDocId) || docs[0] || null,
+    [docs, activeAsIsDocId]
+  );
+
+  const activeAsIsGrid = useMemo(() => {
+    if (!activeAsIsDoc) return [];
+    return asIsGrids[activeAsIsDoc.id] || buildExactLayoutGrid(activeAsIsDoc);
+  }, [activeAsIsDoc, asIsGrids]);
+
+  const updateAsIsCell = (docId: string, rIdx: number, cIdx: number, value: string) => {
+    setAsIsGrids((prev) => {
+      const doc = docs.find((d) => d.id === docId);
+      const base = prev[docId] || (doc ? buildExactLayoutGrid(doc) : []);
+      const next = base.map((row, ri) => (ri === rIdx ? row.map((c, ci) => (ci === cIdx ? value : c)) : row));
+      return { ...prev, [docId]: next };
+    });
+  };
+
+  const buildAsIsWorksheet = (doc: BrowserDocument) => {
+    const grid = asIsGrids[doc.id] || buildExactLayoutGrid(doc);
+    const safeGrid: Array<Array<string | number>> = grid.map((row) =>
+      row.map((cell) => {
+        const s = sanitizeSpreadsheetValue(cell);
+        return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : s;
+      })
+    );
+    const ws = XLSX.utils.aoa_to_sheet(safeGrid);
+    // Inject live =SUM(...) formula for horizontal matrix total rows (Marks Obt., Full Marks, SGP, Total Credit)
+    safeGrid.forEach((row, rIdx) => {
+      const label = String(row[0] || '');
+      if (/^(marks\s*obt|full\s*marks|sgp|total\s*credit)/i.test(label)) {
+        const numCols = row.slice(1).filter((v) => typeof v === 'number');
+        if (numCols.length >= 4) {
+          const lastColIdx = numCols.length;
+          const startRef = XLSX.utils.encode_cell({ r: rIdx, c: 1 });
+          const endRef = XLSX.utils.encode_cell({ r: rIdx, c: lastColIdx - 1 });
+          const totalRef = XLSX.utils.encode_cell({ r: rIdx, c: lastColIdx });
+          ws[totalRef] = { t: 'n', f: `SUM(${startRef}:${endRef})`, v: Number(row[lastColIdx]) || 0 };
+        }
+      }
+    });
+    const colCount = safeGrid[0]?.length || 1;
+    ws['!cols'] = Array.from({ length: colCount }, (_, ci) => {
+      const maxLen = safeGrid.reduce((m, r) => Math.max(m, String(r[ci] || '').length), 8);
+      return { wch: Math.min(42, maxLen + 3) };
+    });
+    return ws;
+  };
+
+  const handleExportAsIsExcel = (doc: BrowserDocument) => {
+    try {
+      const ws = buildAsIsWorksheet(doc);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'As-Is Layout');
+      const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      const blob = new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const baseName = doc.filename.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]+/g, '_');
+      triggerBlobDownload(blob, `${baseName}_as_is_editable.xlsx`);
+      notify('success', `Downloaded editable As-Is Excel with live formulas for ${doc.filename}`);
+    } catch (err) {
+      notify('error', 'Failed to export As-Is Excel', err instanceof Error ? err.message : 'Unknown export error');
+    }
+  };
+
+  const handlePrintAsIsPdf = (doc: BrowserDocument) => {
+    try {
+      const grid = asIsGrids[doc.id] || buildExactLayoutGrid(doc);
+      const win = window.open('', '_blank', 'width=1024,height=768');
+      if (!win) {
+        notify('warning', 'Pop-up blocked — allow pop-ups to print or save as PDF');
+        return;
+      }
+      const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const tableHtml = grid
+        .map(
+          (r) =>
+            `<tr>${r
+              .map((c) => `<td>${esc(c)}</td>`)
+              .join('')}</tr>`
+        )
+        .join('');
+      win.document.write(`<!doctype html><html><head><title>${esc(doc.filename)} — ExtractMe</title>
+        <style>body{font-family:system-ui,sans-serif;padding:20px;color:#111}h2{font-size:15px;margin:0 0 12px}table{border-collapse:collapse;width:100%;font-size:11px}td{border:1px solid #d4d4d8;padding:4px 6px}@media print{button{display:none}}</style>
+        </head><body><h2>${esc(doc.filename)} — ExtractMe Edited Sheet</h2><button onclick="window.print()" style="margin-bottom:12px;padding:6px 14px;">Print / Save PDF</button><table>${tableHtml}</table><script>setTimeout(()=>window.print(),300);</script></body></html>`);
+      win.document.close();
+    } catch (err) {
+      notify('error', 'Print preview failed', err instanceof Error ? err.message : 'Unable to open print dialog');
+    }
+  };
+
+  const buildTableRowsWorksheet = () => {
+    const safeRows = repeatingTable.rows.map((r) => {
+      const out: Record<string, string | number> = {};
+      Object.entries(r).forEach(([k, v]) => {
+        const s = sanitizeSpreadsheetValue(v);
+        out[k] = ['FM', 'IA', 'ESE', 'MO', 'Credit'].includes(k) && /^\d+(\.\d+)?$/.test(s) ? Number(s) : s;
+      });
+      return out;
+    });
+    const ws = XLSX.utils.json_to_sheet(safeRows);
+    const n = safeRows.length;
+    if (n > 0) {
+      const headers = Object.keys(safeRows[0]);
+      const totalRowIdx = n + 1;
+      headers.forEach((h, ci) => {
+        const cellRef = XLSX.utils.encode_cell({ r: totalRowIdx, c: ci });
+        if (ci === 0) {
+          ws[cellRef] = { t: 's', v: 'TOTAL' };
+        } else if (['FM', 'IA', 'ESE', 'MO', 'Credit'].includes(h)) {
+          const colLet = XLSX.utils.encode_col(ci);
+          ws[cellRef] = { t: 'n', f: `SUM(${colLet}2:${colLet}${n + 1})`, v: 0 };
+        }
+      });
+      const range = XLSX.utils.decode_range(ws['!ref'] || 'A1');
+      range.e.r = totalRowIdx;
+      ws['!ref'] = XLSX.utils.encode_range(range);
+    }
+    return ws;
+  };
+
+  const handleExportRepeatingTable = () => {
+    if (!repeatingTable.rows.length) return;
+    try {
+      const ws = buildTableRowsWorksheet();
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Table Rows');
+      const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      const blob = new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      triggerBlobDownload(blob, `extractme_table_rows_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      notify('success', `Exported ${repeatingTable.rows.length} rows with live =SUM() formulas`);
+    } catch (err) {
+      notify('error', 'Failed to export table rows', err instanceof Error ? err.message : 'Unknown export error');
+    }
+  };
+
+  const handleExportCompleteWorkbook = () => {
+    if (!docs.length) return;
+    try {
+      const wb = XLSX.utils.book_new();
+      const usedSheetNames = new Set<string>();
+      const uniqueSheet = (raw: string) => {
+        const clean = raw.replace(/[:\\/?*[\]]/g, '_').slice(0, 31) || 'Sheet';
+        let candidate = clean;
+        let idx = 2;
+        while (usedSheetNames.has(candidate.toLowerCase())) {
+          const suffix = `_${idx++}`;
+          candidate = `${clean.slice(0, 31 - suffix.length)}${suffix}`;
+        }
+        usedSheetNames.add(candidate.toLowerCase());
+        return candidate;
+      };
+
+      if (filteredRows.length > 0) {
+        const summaryData = filteredRows.map((r, idx) => {
+          const rec: Record<string, string | number> = {
+            Rank: rankByScore ? idx + 1 : '',
+            Document: sanitizeSpreadsheetValue(r.filename),
+            Status: r.reviewStatus,
+            'Flags / Remarks': docFlagsMap[r.documentId]?.summary || 'Clean',
+          };
+          fields.forEach((f) => {
+            const k = f.key || f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+            const v = sanitizeSpreadsheetValue(r.cells[k]?.value ?? '');
+            rec[f.name] = /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v;
+          });
+          return rec;
+        });
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryData), uniqueSheet('Summary'));
+      }
+      if (repeatingTable.rows.length > 0) {
+        XLSX.utils.book_append_sheet(wb, buildTableRowsWorksheet(), uniqueSheet('Table Rows'));
+      }
+      docs.slice(0, 10).forEach((d, idx) => {
+        const ws = buildAsIsWorksheet(d);
+        XLSX.utils.book_append_sheet(wb, ws, uniqueSheet(`AsIs_${idx + 1}_${d.filename.replace(/[^a-zA-Z0-9]/g, '')}`));
+      });
+      const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      const blob = new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      triggerBlobDownload(blob, `extractme_complete_workbook_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      notify('success', 'Downloaded Multi-Sheet Complete Workbook (.xlsx)');
+    } catch (err) {
+      notify('error', 'Failed to generate Complete Workbook', err instanceof Error ? err.message : 'Unknown export error');
+    }
+  };
+
+  const handleFindReplace = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!findText) return;
+    let count = 0;
+    rows.forEach((r) => {
+      Object.entries(r.cells).forEach(([k, cell]) => {
+        if (cell.value && cell.value.includes(findText)) {
+          updateCell(r.rowId, k, cell.value.split(findText).join(replaceText));
+          count += 1;
+        }
+      });
+    });
+    setAsIsGrids((prev) => {
+      const next: Record<string, string[][]> = { ...prev };
+      docs.forEach((d) => {
+        const g = prev[d.id] || buildExactLayoutGrid(d);
+        next[d.id] = g.map((row) =>
+          row.map((c) => {
+            if (c.includes(findText)) {
+              count += 1;
+              return c.split(findText).join(replaceText);
+            }
+            return c;
+          })
+        );
+      });
+      return next;
+    });
+    setFindReplaceOpen(false);
+    notify('success', `Replaced "${findText}" in ${count} cell(s)`);
   };
 
   const handleAddCustomField = (e: React.FormEvent) => {
@@ -1223,6 +1546,20 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                 </div>
               </div>
 
+              {/* Natural-Language Extraction Prompt */}
+              <form onSubmit={handleApplyNlPrompt} className="mb-3 flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={nlPrompt}
+                  onChange={(e) => setNlPrompt(e.target.value)}
+                  placeholder='Natural-language prompt (e.g. "Extract name, registration no, father name, cgpa, marks obt, percentage")...'
+                  className="cb-input h-9 min-w-[260px] flex-1 rounded-full px-4 text-xs"
+                />
+                <button type="submit" className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--cb-pill)] px-4 text-xs font-semibold text-[var(--cb-on-pill)]">
+                  <Sparkles size={13} /> Apply Prompt
+                </button>
+              </form>
+
               {/* Add Custom Field */}
               <form onSubmit={handleAddCustomField} className="mb-4 flex flex-wrap items-center gap-2">
                 <input
@@ -1505,6 +1842,24 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                     <Switch on={persistSession} onChange={setPersistSession} label="Persist local session" />
                   </div>
 
+                  <div className="flex items-center justify-between gap-3 rounded-2xl bg-[var(--cb-glass-2)] p-3.5">
+                    <div>
+                      <div className="text-xs font-bold">Local Self-Training ({learnedRulesCount} rules)</div>
+                      <div className="cb-muted text-[11px]">Learn verified field labels locally in browser storage (never uploaded)</div>
+                    </div>
+                    <Switch on={selfTrainEnabled} onChange={setSelfTrainEnabled} label="Enable local self-training" />
+                  </div>
+
+                  {learnedRulesCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={resetLearnedMemory}
+                      className="cb-btn h-8 w-full justify-center rounded-full text-xs font-semibold"
+                    >
+                      Reset Learned Memory ({learnedRulesCount})
+                    </button>
+                  )}
+
                   <div className="pt-2">
                     <button
                       type="button"
@@ -1609,6 +1964,7 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                     items={[
                       { id: 'table' as const, label: 'Table' },
                       { id: 'cards' as const, label: 'Cards' },
+                      { id: 'asis' as const, label: 'As-Is Sheet' },
                     ]}
                     value={resultView}
                     onChange={setResultView}
@@ -1638,6 +1994,54 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                       <CheckCircle2 size={13} /> Verify Selected ({selectedRowIds.length})
                     </button>
                   )}
+                  {repeatingTable.rows.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleExportRepeatingTable}
+                      className="cb-btn h-8 rounded-full px-3 text-xs font-semibold"
+                    >
+                      <Table2 size={13} /> Export Table Rows ({repeatingTable.rows.length})
+                    </button>
+                  )}
+                  {rows.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={trainFromCurrentResults}
+                      title="Learn field labels & layouts locally in your browser from these results"
+                      className="cb-btn h-8 rounded-full px-3 text-xs font-semibold"
+                    >
+                      <Sparkles size={13} /> Train Engine ({learnedRulesCount})
+                    </button>
+                  )}
+                  {rows.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setRankByScore((v) => !v)}
+                      className={`h-8 rounded-full px-3 text-xs font-semibold transition-colors ${
+                        rankByScore ? 'bg-[var(--cb-pill)] text-[var(--cb-on-pill)]' : 'cb-btn'
+                      }`}
+                    >
+                      {rankByScore ? 'Ranked ↓' : 'Rank / Sort'}
+                    </button>
+                  )}
+                  {(rows.length > 0 || docs.length > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => setFindReplaceOpen(true)}
+                      className="cb-btn h-8 rounded-full px-3 text-xs font-semibold"
+                    >
+                      Find & Replace
+                    </button>
+                  )}
+                  {docs.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleExportCompleteWorkbook}
+                      className="cb-btn h-8 rounded-full px-3 text-xs font-semibold"
+                    >
+                      <FileSpreadsheet size={13} /> Complete Workbook
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setTab('downloads')}
@@ -1649,7 +2053,70 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                 </div>
               </div>
 
-              {filteredRows.length === 0 ? (
+              {resultView === 'asis' && activeAsIsDoc ? (
+                <div className="grid gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[var(--cb-glass-2)] p-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold">As-Is Editable Excel View:</span>
+                      {docs.length > 1 ? (
+                        <select
+                          value={activeAsIsDoc.id}
+                          onChange={(e) => setActiveAsIsDocId(e.target.value)}
+                          aria-label="Select document for As-Is Excel view"
+                          className="cb-input h-8 rounded-full px-3 text-xs"
+                        >
+                          {docs.map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.filename}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="cb-muted text-xs font-semibold">{activeAsIsDoc.filename}</span>
+                      )}
+                      <span className="cb-faint text-[11px]">Click any cell to edit values directly before downloading</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handlePrintAsIsPdf(activeAsIsDoc)}
+                        className="cb-btn h-8 rounded-full px-3 text-xs font-semibold"
+                      >
+                        <Printer size={13} /> Print / Save PDF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleExportAsIsExcel(activeAsIsDoc)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--cb-pill)] px-3.5 text-xs font-semibold text-[var(--cb-on-pill)]"
+                      >
+                        <Download size={13} /> Download As-Is Excel (.xlsx)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="cb-scroll max-h-[540px] overflow-auto rounded-2xl border border-[var(--cb-line)] bg-[var(--cb-glass-2)] p-2">
+                    <table className="w-full border-collapse text-xs">
+                      <tbody>
+                        {activeAsIsGrid.map((row, rIdx) => (
+                          <tr key={rIdx} className="border-b border-[var(--cb-line)] last:border-b-0">
+                            <td className="cb-faint select-none px-2 py-1 text-[10px] tabular-nums">{rIdx + 1}</td>
+                            {row.map((cellVal, cIdx) => (
+                              <td key={cIdx} className="min-w-[85px] border-l border-[var(--cb-line)] p-0.5">
+                                <input
+                                  type="text"
+                                  value={cellVal}
+                                  onChange={(e) => updateAsIsCell(activeAsIsDoc.id, rIdx, cIdx, e.target.value)}
+                                  className="w-full rounded bg-transparent px-1.5 py-1 text-xs focus:bg-[var(--cb-glass-3)] focus:outline-none focus:ring-1 focus:ring-[var(--cb-primary)]"
+                                />
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : filteredRows.length === 0 ? (
                 <div className="rounded-2xl bg-[var(--cb-glass-2)] p-10 text-center">
                   <FileSpreadsheet size={28} className="cb-muted mx-auto mb-2 opacity-60" />
                   <p className="text-sm font-semibold">No extracted records yet</p>
@@ -1708,6 +2175,7 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                             {f.name}
                           </th>
                         ))}
+                        <th className="py-2.5 px-3 font-semibold">Flags</th>
                         <th className="py-2.5 pl-3 text-right font-semibold">Status</th>
                       </tr>
                     </thead>
@@ -1793,6 +2261,13 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                               </td>
                             );
                           })}
+                          <td className="py-2.5 px-3 text-[11px]">
+                            {(() => {
+                              const fl = docFlagsMap[row.documentId];
+                              if (!fl || fl.summary === 'Clean') return <span className="cb-faint">Clean</span>;
+                              return <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-700 dark:text-amber-300">{fl.summary}</span>;
+                            })()}
+                          </td>
                           <td className="py-2.5 pl-3 text-right whitespace-nowrap">
                             <button
                               type="button"
@@ -2179,6 +2654,24 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                     </div>
                     <Switch on={persistSession} onChange={setPersistSession} label="Persist local session" />
                   </div>
+
+                  <div className="flex items-center justify-between gap-3 rounded-2xl bg-[var(--cb-glass-2)] p-3.5">
+                    <div>
+                      <div className="text-xs font-bold">Local Self-Training ({learnedRulesCount} rules)</div>
+                      <div className="cb-muted text-[11px]">Learn verified field labels locally in browser storage (never uploaded)</div>
+                    </div>
+                    <Switch on={selfTrainEnabled} onChange={setSelfTrainEnabled} label="Enable local self-training" />
+                  </div>
+
+                  {learnedRulesCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={resetLearnedMemory}
+                      className="cb-btn h-8 w-full justify-center rounded-full text-xs font-semibold"
+                    >
+                      Reset Learned Memory ({learnedRulesCount})
+                    </button>
+                  )}
 
                   <div className="pt-2">
                     <button
@@ -2623,6 +3116,57 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
             />
           </div>
         </div>
+      </CorbelSheet>
+
+      {/* Find & Replace Sheet */}
+      <CorbelSheet
+        open={findReplaceOpen}
+        onClose={() => setFindReplaceOpen(false)}
+        title="Bulk Find & Replace"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setFindReplaceOpen(false)}
+              className="cb-btn h-9 rounded-full px-4 text-xs font-semibold"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="find-replace-form"
+              disabled={!findText}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--cb-pill)] px-4 text-xs font-semibold text-[var(--cb-on-pill)] disabled:opacity-40"
+            >
+              Replace All
+            </button>
+          </>
+        }
+      >
+        <form id="find-replace-form" onSubmit={handleFindReplace} className="grid gap-3 text-xs">
+          <p className="cb-muted">Replaces matching text across all extracted cells and As-Is sheets.</p>
+          <div>
+            <label className="mb-1 block font-semibold">Find Text</label>
+            <input
+              type="text"
+              value={findText}
+              onChange={(e) => setFindText(e.target.value)}
+              placeholder="e.g. PROBABILILTY"
+              className="cb-input h-10 w-full rounded-xl px-3 text-sm"
+              autoFocus
+            />
+          </div>
+          <div>
+            <label className="mb-1 block font-semibold">Replace With</label>
+            <input
+              type="text"
+              value={replaceText}
+              onChange={(e) => setReplaceText(e.target.value)}
+              placeholder="e.g. PROBABILITY"
+              className="cb-input h-10 w-full rounded-xl px-3 text-sm"
+            />
+          </div>
+        </form>
       </CorbelSheet>
 
       {/* Quick Command Menu (Ctrl+K) */}

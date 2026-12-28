@@ -10,6 +10,7 @@ import { restoreCanvas, type RestorationPreset } from './imageRestoration';
 import { applyContextAwareOcrCorrection, scoreOcrPass } from './ocrCorrection';
 import { segmentTextLineRegions } from './handwritingEngine';
 import { getMultilingualAliases, normalizeDevanagariNumerals, normalizeMultilingualLabel } from './multilingual';
+import { getLearnedAliasesForField } from './localTraining';
 
 export type OcrStrategy = 'fast' | 'smart' | 'deep' | 'handwriting';
 
@@ -172,6 +173,240 @@ export function reconstructLinesFromText(text: string): SpatialLine[] {
         y: idx * 20,
       };
     });
+}
+
+/**
+ * Split a line containing one or more `Label : Value` pairs into clean pairs
+ * without letting subsequent labels bleed into the previous value.
+ */
+export function extractMultiKvPairs(line: string): Array<{ label: string; value: string }> {
+  const re = /(?:^|\s)([A-Za-z\u0900-\u097F][A-Za-z0-9\u0900-\u097F\s./'&()-]{1,38}?)\s*[:=]\s*/g;
+  const matches: Array<{ label: string; start: number; valStart: number }> = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(line)) !== null) {
+    const rawLabel = m[1].trim();
+    if (/^(https?|ftp|note|ese|ia|ca|ufm|ab|na)$/i.test(rawLabel)) continue;
+    matches.push({ label: rawLabel, start: m.index, valStart: m.index + m[0].length });
+  }
+  if (!matches.length) return [];
+
+  const pairs: Array<{ label: string; value: string }> = [];
+  for (let i = 0; i < matches.length; i++) {
+    const cur = matches[i];
+    const end = i + 1 < matches.length ? matches[i + 1].start : line.length;
+    const val = line.slice(cur.valStart, end).trim();
+    if (cur.label && val) {
+      pairs.push({ label: cur.label, value: val });
+    }
+  }
+  return pairs;
+}
+
+/**
+ * Extract total/final value from horizontal summary matrix rows such as:
+ * "Marks Obt. 483 483 562 536 585 664 367 306 3986" -> ("Marks Obt.", "3986")
+ */
+export function extractMatrixRowPairs(line: string): Array<{ label: string; value: string }> {
+  const m = line.match(/^([A-Za-z\u0900-\u097F][A-Za-z\u0900-\u097F.\s]{2,28}?)\s+((?:\d+(?:\.\d+)?\s+){3,}\d+(?:\.\d+)?)$/);
+  if (!m) return [];
+  const label = m[1].trim();
+  const nums = m[2].trim().split(/\s+/);
+  const lastVal = nums[nums.length - 1];
+  if (!label || !lastVal) return [];
+  return [{ label, value: lastVal }];
+}
+
+/**
+ * Detect repeating structured table rows (e.g., university grade card subjects or multi-column line items).
+ */
+export function extractRepeatingTableRows(doc: BrowserDocument): {
+  headers: string[];
+  rows: Array<Record<string, string>>;
+} {
+  const subjectRows: Array<Record<string, string>> = [];
+  const subjectRe =
+    /^([A-Z0-9]{4,12})\s+(.+?)\s+(\d{2,3})\s+(\d{1,3})\s+(\d{1,3}\^?)\s+(\d{1,3})\s+(\d+(?:\.\d+)?)\s+([A-Z][+-]?|P|F)\s+([A-Z]{3}\/\d{4})$/i;
+
+  for (const page of doc.pages) {
+    const lines = page.lines?.length ? page.lines : reconstructLinesFromText(page.text);
+    for (const l of lines) {
+      const m = l.text.match(subjectRe);
+      if (m) {
+        subjectRows.push({
+          Document: doc.filename,
+          Page: String(page.pageNumber),
+          'Subject Code': m[1],
+          'Subject Name': m[2].trim(),
+          FM: m[3],
+          IA: m[4],
+          ESE: m[5],
+          MO: m[6],
+          Credit: m[7],
+          Grade: m[8],
+          'Exam Held': m[9],
+        });
+      }
+    }
+  }
+
+  if (subjectRows.length > 0) {
+    return {
+      headers: ['Document', 'Page', 'Subject Code', 'Subject Name', 'FM', 'IA', 'ESE', 'MO', 'Credit', 'Grade', 'Exam Held'],
+      rows: subjectRows,
+    };
+  }
+
+  return { headers: [], rows: [] };
+}
+
+/**
+ * Extract repeated per-semester metrics (e.g. "Semester: 03 ... SGPA: 8.76 ... CGPA: 7.41")
+ * and overall final CGPA so multi-semester grade cards yield separate editable columns.
+ */
+export function extractSemesterMetrics(doc: BrowserDocument): {
+  semSgpa: Array<{ sem: string; sgpa: string; cgpa?: string }>;
+  finalCgpa: string | null;
+} {
+  const semSgpa: Array<{ sem: string; sgpa: string; cgpa?: string }> = [];
+  const seenSem = new Set<string>();
+  let finalCgpa: string | null = null;
+
+  for (const page of doc.pages) {
+    const lines = page.lines?.length ? page.lines : reconstructLinesFromText(page.text);
+    for (const l of lines) {
+      const semMatch = l.text.match(/Semester\s*[:\-]?\s*(\d{1,2}|[IVX]{1,4})\b/i);
+      const sgpaMatch = l.text.match(/\bSGPA\s*[:\-]?\s*(\d+(?:\.\d+)?)/i);
+      const cgpaMatch = l.text.match(/\bCGPA\s*[:\-]?\s*(\d+(?:\.\d+)?)/i);
+      if (cgpaMatch) {
+        finalCgpa = cgpaMatch[1];
+      }
+      if (semMatch && sgpaMatch) {
+        const sem = semMatch[1].padStart(2, '0');
+        if (!seenSem.has(sem)) {
+          seenSem.add(sem);
+          semSgpa.push({ sem, sgpa: sgpaMatch[1], cgpa: cgpaMatch?.[1] });
+        }
+      }
+    }
+    // Also check standalone "CGPA\n7.89" at bottom summary table
+    const verticalCgpa = page.text.match(/\bCGPA\s*\n\s*(\d+\.\d{1,2})\b/i);
+    if (verticalCgpa) {
+      finalCgpa = verticalCgpa[1];
+    }
+  }
+
+  return { semSgpa, finalCgpa };
+}
+
+/**
+ * Convert a parsed document's spatial lines into a 2D editable spreadsheet grid
+ * preserving the original document's row-by-row, column-by-column layout.
+ */
+export function buildExactLayoutGrid(doc: BrowserDocument): string[][] {
+  const rawRows: string[][] = [];
+  const subjectRe =
+    /^([A-Z0-9]{4,12})\s+(.+?)\s+(\d{2,3})\s+(\d{1,3})\s+(\d{1,3}\^?)\s+(\d{1,3})\s+(\d+(?:\.\d+)?)\s+([A-Z][+-]?|P|F)\s+([A-Z]{3}\/\d{4})$/i;
+
+  for (const page of doc.pages) {
+    if (doc.pages.length > 1) {
+      rawRows.push([`--- Page ${page.pageNumber} ---`]);
+    }
+    const lines = page.lines?.length ? page.lines : reconstructLinesFromText(page.text);
+    for (const l of lines) {
+      const text = l.text.trim();
+      if (!text) continue;
+
+      // 1. Subject/line-item table row -> split every mark/credit/grade into its own editable cell
+      const subj = text.match(subjectRe);
+      if (subj) {
+        rawRows.push([subj[1], subj[2].trim(), subj[3], subj[4], subj[5], subj[6], subj[7], subj[8], subj[9]]);
+        continue;
+      }
+
+      // 2. Summary matrix row -> split row label and each semester value into separate cells
+      const matrix = text.match(
+        /^([A-Za-z\u0900-\u097F][A-Za-z\u0900-\u097F.\s]{2,28}?)\s+((?:\d+(?:\.\d+)?\s+){3,}\d+(?:\.\d+)?)$/
+      );
+      if (matrix) {
+        rawRows.push([matrix[1].trim(), ...matrix[2].trim().split(/\s+/)]);
+        continue;
+      }
+
+      // 3. Multi-KV line -> separate [Label, Value, Label2, Value2...] cells
+      const kvs = extractMultiKvPairs(text);
+      if (kvs.length >= 2) {
+        const row: string[] = [];
+        for (const kv of kvs) {
+          row.push(kv.label, kv.value);
+        }
+        rawRows.push(row);
+        continue;
+      }
+
+      // 4. Spatial columns from PDF.js / OCR
+      if (l.columns.length > 1) {
+        rawRows.push(l.columns.map((c) => c.trim()).filter(Boolean));
+      } else {
+        rawRows.push([text]);
+      }
+    }
+  }
+
+  const maxCols = rawRows.reduce((m, r) => Math.max(m, r.length), 1);
+  return rawRows.map((r) => {
+    const padded = [...r];
+    while (padded.length < maxCols) padded.push('');
+    return padded;
+  });
+}
+
+/**
+ * Detect carry-over (^), fail (F), absent (AB), cancelled (CA), or UFM markers in a document.
+ */
+export function detectDocumentFlags(doc: BrowserDocument): {
+  carryOverCount: number;
+  failCount: number;
+  absentCount: number;
+  summary: string;
+} {
+  let carryOverCount = 0;
+  let failCount = 0;
+  let absentCount = 0;
+  const notedItems: string[] = [];
+
+  for (const page of doc.pages) {
+    const lines = page.lines?.length ? page.lines : reconstructLinesFromText(page.text);
+    for (const l of lines) {
+      const text = l.text.trim();
+      if (!text || /^NOTE:/i.test(text)) continue;
+      if (/\b\d{1,3}\^/.test(text)) {
+        carryOverCount += 1;
+        const code = text.match(/^([A-Z0-9]{4,12})\b/);
+        if (code) notedItems.push(`${code[1]}(^)`);
+      }
+      if (/\sF\s+[A-Z]{3}\/\d{4}$/i.test(text)) {
+        failCount += 1;
+        const code = text.match(/^([A-Z0-9]{4,12})\b/);
+        if (code) notedItems.push(`${code[1]}(F)`);
+      }
+      if (/\sAB\s+[A-Z]{3}\/\d{4}$/i.test(text)) {
+        absentCount += 1;
+        const code = text.match(/^([A-Z0-9]{4,12})\b/);
+        if (code) notedItems.push(`${code[1]}(AB)`);
+      }
+    }
+  }
+
+  const parts: string[] = [];
+  if (carryOverCount > 0) parts.push(`${carryOverCount} Carry-Over (^)`);
+  if (failCount > 0) parts.push(`${failCount} Fail`);
+  if (absentCount > 0) parts.push(`${absentCount} Absent`);
+  const summary =
+    parts.length > 0
+      ? `${parts.join(', ')}${notedItems.length ? `: ${notedItems.slice(0, 6).join(', ')}` : ''}`
+      : 'Clean';
+
+  return { carryOverCount, failCount, absentCount, summary };
 }
 
 async function ocrCanvasOrImage(source: string | HTMLCanvasElement, lang = 'eng'): Promise<{ text: string; confidence: number }> {
@@ -528,8 +763,48 @@ export async function extractDocumentInBrowser(
 
   for (const f of fields) {
     const key = f.key || f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-    const targets = [f.name, ...(f.alternative_labels || [])];
+    const learnedAliases = getLearnedAliasesForField(key, f.name);
+    const targets = Array.from(new Set([f.name, ...(f.alternative_labels || []), ...learnedAliases]));
     let best: BrowserExtractedCell | null = null;
+
+    // 0. Per-semester SGPA / Final CGPA fast-path for multi-semester grade cards
+    const semTarget = f.name.match(/^Sem(?:ester)?\s*(\d{1,2})\s*SGPA$/i);
+    if (semTarget) {
+      const wantSem = semTarget[1].padStart(2, '0');
+      const { semSgpa } = extractSemesterMetrics(doc);
+      const hit = semSgpa.find((s) => s.sem === wantSem);
+      if (hit) {
+        cells[key] = {
+          value: hit.sgpa,
+          originalValue: hit.sgpa,
+          isEdited: false,
+          confidence: 98,
+          method: 'semester_sgpa_parser',
+          matchedAlias: `Semester ${hit.sem} SGPA`,
+          rawSourceText: `Semester: ${hit.sem} | SGPA: ${hit.sgpa}`,
+          pageNumber: 1,
+          reviewStatus: 'verified',
+        };
+        continue;
+      }
+    }
+    if (/^(final\s+)?cgpa$/i.test(f.name.trim())) {
+      const { finalCgpa } = extractSemesterMetrics(doc);
+      if (finalCgpa) {
+        cells[key] = {
+          value: finalCgpa,
+          originalValue: finalCgpa,
+          isEdited: false,
+          confidence: 97,
+          method: 'final_cgpa_parser',
+          matchedAlias: 'Final CGPA',
+          rawSourceText: `CGPA: ${finalCgpa}`,
+          pageNumber: doc.pages.length,
+          reviewStatus: 'verified',
+        };
+        continue;
+      }
+    }
 
     for (const page of doc.pages) {
       const lines = page.lines?.length ? page.lines : reconstructLinesFromText(page.text);
@@ -538,21 +813,41 @@ export async function extractDocumentInBrowser(
         const lineObj = lines[i];
         const line = lineObj.text;
 
-        // 1. Punctuation KV (Label: Value or Label = Value)
-        const kv = line.match(/^([^:=\-|]{2,60}?)\s*[:=]\s*(.+)$/);
-        if (kv) {
-          const left = kv[1].trim();
-          const right = kv[2].trim();
-          const m = matchLabelScore(left, targets);
-          if (m.score >= 76 && right) {
+        // 1. Multi-KV Punctuation Extraction (handles 1 or more "Label: Value" pairs on the same line)
+        const kvPairs = extractMultiKvPairs(line);
+        for (const pair of kvPairs) {
+          const m = matchLabelScore(pair.label, targets);
+          if (m.score >= 76 && pair.value) {
             const conf = Math.min(99, Math.round(m.score * 0.6 + page.meanConfidence * 0.4));
             if (!best || conf > (best.confidence || 0)) {
               best = {
-                value: right,
-                originalValue: right,
+                value: pair.value,
+                originalValue: pair.value,
                 isEdited: false,
                 confidence: conf,
                 method: m.stage,
+                matchedAlias: m.alias,
+                rawSourceText: `${pair.label}: ${pair.value}`.slice(0, 300),
+                pageNumber: page.pageNumber,
+                reviewStatus: conf >= 90 ? 'verified' : conf >= 70 ? 'review_suggested' : 'manual_review_required',
+              };
+            }
+          }
+        }
+
+        // 1b. Summary Matrix Row Extraction (e.g., "Marks Obt. 483 ... 3986")
+        const matrixPairs = extractMatrixRowPairs(line);
+        for (const pair of matrixPairs) {
+          const m = matchLabelScore(pair.label, targets);
+          if (m.score >= 76 && pair.value) {
+            const conf = Math.min(96, Math.round(m.score * 0.58 + page.meanConfidence * 0.38));
+            if (!best || conf > (best.confidence || 0)) {
+              best = {
+                value: pair.value,
+                originalValue: pair.value,
+                isEdited: false,
+                confidence: conf,
+                method: `matrix_${m.stage}`,
                 matchedAlias: m.alias,
                 rawSourceText: line.slice(0, 300),
                 pageNumber: page.pageNumber,
@@ -610,7 +905,7 @@ export async function extractDocumentInBrowser(
         }
       }
 
-      if (!best && (f.data_type === 'email' || f.data_type === 'phone')) {
+      if (!best && (f.data_type === 'email' || f.data_type === 'phone' || f.data_type === 'percentage')) {
         const m = page.text.match(TYPE_REGEX[f.data_type]);
         if (m) {
           best = {

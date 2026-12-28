@@ -13,6 +13,7 @@ import {
   type RejectedCandidate,
 } from '../engine/fieldDiscovery';
 import { detectBrowserCapabilities, type ProcessingMode, type ProviderCapabilities } from '../engine/aiProviders';
+import { clearLearnedRules, learnFromVerifiedRow, loadLearnedRules } from '../engine/localTraining';
 import { useToast } from '../components/Toast';
 import { resolveUiLanguage, TRANSLATIONS, type UiLanguage } from '../i18n/translations';
 import type { SchemaFieldDef } from '../types';
@@ -125,6 +126,11 @@ interface BrowserSessionContextValue {
   reprocessDocument: (docId: string, strategy: OcrStrategy) => Promise<void>;
   persistSession: boolean;
   setPersistSession: (v: boolean) => void;
+  selfTrainEnabled: boolean;
+  setSelfTrainEnabled: (v: boolean) => void;
+  learnedRulesCount: number;
+  trainFromCurrentResults: () => void;
+  resetLearnedMemory: () => void;
   runDiscovery: (exhaustive?: boolean, docsOverride?: BrowserDocument[]) => void;
   toggleDiscoveredField: (id: string) => void;
   selectAllDiscovered: (selected: boolean) => void;
@@ -166,6 +172,12 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
   const [capabilities, setCapabilities] = useState<ProviderCapabilities | null>(null);
   const [customTemplates, setCustomTemplates] = useState<LocalTemplate[]>([]);
   const [persistSession, setPersistSession] = useState<boolean>(() => localStorage.getItem('extractme_persist_session') !== 'false');
+  const [selfTrainEnabled, setSelfTrainEnabled] = useState<boolean>(() => localStorage.getItem('extractme_self_train') !== 'false');
+  const [learnedRulesCount, setLearnedRulesCount] = useState<number>(() => loadLearnedRules().length);
+
+  useEffect(() => {
+    localStorage.setItem('extractme_self_train', String(selfTrainEnabled));
+  }, [selfTrainEnabled]);
 
   useEffect(() => {
     localStorage.setItem('extractme_persist_session', String(persistSession));
@@ -313,83 +325,88 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
     const added: BrowserDocument[] = [];
     let failed = 0;
 
-    for (let i = 0; i < expandedFiles.length; i++) {
-      if (cancelRef.current) break;
-      const f = expandedFiles[i];
-      setProcessing((p) => ({
-        ...p,
-        stage: 'Extracting text',
-        currentDocument: f.name,
-        elapsedMs: Math.round(performance.now() - t0),
-      }));
-      try {
-        const parsed = await parseBrowserDocument(f, existingHashes, ocrLang, (msg) => {
-          const isOcr = msg.toLowerCase().includes('ocr');
-          setProcessing((p) => ({
-            ...p,
-            stage: isOcr ? 'Running OCR' : 'Extracting text',
-            currentDocument: f.name,
-            elapsedMs: Math.round(performance.now() - t0),
-          }));
-        }, ocrStrategy);
-        existingHashes.add(parsed.sha256);
-        added.push(parsed);
-      } catch {
-        failed += 1;
-      }
-      setProcessing((p) => ({
-        ...p,
-        completed: added.length,
-        failed,
-        elapsedMs: Math.round(performance.now() - t0),
-      }));
-    }
-
-    const nextDocs = [...docs, ...added];
-    setDocs(nextDocs);
-
-    if (autoDiscover && nextDocs.length > 0) {
-      setProcessing((p) => ({ ...p, stage: 'Discovering available fields' }));
-      const disc = discoverFieldsFromDocuments(nextDocs, { exhaustive: nextDocs.length <= 20 });
-      setDiscoveredFields(disc.fields);
-      setUncertainFields(disc.uncertainFields);
-      setRejectedCandidates(disc.rejectedCandidates);
-
-      if (autoExtract && disc.fields.some((f) => f.selected)) {
-        const activeSchema: SchemaFieldDef[] = disc.fields
-          .filter((f) => f.selected)
-          .map((df) => ({
-            name: df.displayName,
-            key: df.key,
-            data_type: df.dataType,
-            is_required: false,
-            alternative_labels: df.originalLabels,
-          }));
-        setFields(activeSchema);
-        setProcessing((p) => ({ ...p, stage: 'Identifying requested fields', completed: 0, total: nextDocs.length }));
-        const out: BrowserExtractedRow[] = [];
-        for (let i = 0; i < nextDocs.length; i++) {
-          try {
-            const row = await extractDocumentInBrowser(nextDocs[i], activeSchema, mode, ollamaUrl, ollamaModel);
-            out.push(row);
-          } catch {
-            // Skip failed doc
-          }
-          setProcessing((p) => ({ ...p, completed: out.length }));
+    try {
+      for (let i = 0; i < expandedFiles.length; i++) {
+        if (cancelRef.current) break;
+        const f = expandedFiles[i];
+        setProcessing((p) => ({
+          ...p,
+          stage: 'Extracting text',
+          currentDocument: f.name,
+          elapsedMs: Math.round(performance.now() - t0),
+        }));
+        try {
+          const parsed = await parseBrowserDocument(f, existingHashes, ocrLang, (msg) => {
+            const isOcr = msg.toLowerCase().includes('ocr');
+            setProcessing((p) => ({
+              ...p,
+              stage: isOcr ? 'Running OCR' : 'Extracting text',
+              currentDocument: f.name,
+              elapsedMs: Math.round(performance.now() - t0),
+            }));
+          }, ocrStrategy);
+          existingHashes.add(parsed.sha256);
+          added.push(parsed);
+        } catch {
+          failed += 1;
         }
-        setRows(out);
-        setSelectedRowIds([]);
-        setProcessing((p) => ({ ...p, active: false }));
-        notify('success', `Extracted ${out.length} document(s) automatically`);
-        return true;
+        setProcessing((p) => ({
+          ...p,
+          completed: added.length,
+          failed,
+          elapsedMs: Math.round(performance.now() - t0),
+        }));
       }
-    }
 
-    setProcessing((p) => ({ ...p, active: false }));
-    if (failed) {
-      notify('error', `${failed} file(s) could not be read`);
+      const nextDocs = [...docs, ...added];
+      setDocs(nextDocs);
+
+      if (autoDiscover && nextDocs.length > 0) {
+        setProcessing((p) => ({ ...p, stage: 'Discovering available fields' }));
+        const disc = discoverFieldsFromDocuments(nextDocs, { exhaustive: nextDocs.length <= 20 });
+        setDiscoveredFields(disc.fields);
+        setUncertainFields(disc.uncertainFields);
+        setRejectedCandidates(disc.rejectedCandidates);
+
+        if (autoExtract && disc.fields.some((f) => f.selected)) {
+          const activeSchema: SchemaFieldDef[] = disc.fields
+            .filter((f) => f.selected)
+            .map((df) => ({
+              name: df.displayName,
+              key: df.key,
+              data_type: df.dataType,
+              is_required: false,
+              alternative_labels: df.originalLabels,
+            }));
+          setFields(activeSchema);
+          setProcessing((p) => ({ ...p, stage: 'Identifying requested fields', completed: 0, total: nextDocs.length }));
+          const out: BrowserExtractedRow[] = [];
+          for (let i = 0; i < nextDocs.length; i++) {
+            try {
+              const row = await extractDocumentInBrowser(nextDocs[i], activeSchema, mode, ollamaUrl, ollamaModel);
+              out.push(row);
+            } catch {
+              // Skip failed doc
+            }
+            setProcessing((p) => ({ ...p, completed: out.length }));
+          }
+          setRows(out);
+          setSelectedRowIds([]);
+          notify('success', `Extracted ${out.length} document(s) automatically`);
+          return true;
+        }
+      }
+
+      if (failed) {
+        notify('error', `${failed} file(s) could not be read`);
+      }
+      return false;
+    } catch (err) {
+      notify('error', 'Document processing failed', err instanceof Error ? err.message : 'Unexpected processing error');
+      return false;
+    } finally {
+      setProcessing((p) => ({ ...p, active: false }));
     }
-    return false;
   };
 
   const loadSyntheticMixedSamples = async () => {
@@ -688,8 +705,37 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
   };
 
   const verifyRow = (rowId: string, status: 'approved' | 'needs_review' = 'approved') => {
+    const targetRow = rows.find((r) => r.rowId === rowId);
     setRows((prev) => prev.map((r) => (r.rowId === rowId ? { ...r, reviewStatus: status } : r)));
+    if (status === 'approved' && selfTrainEnabled && targetRow) {
+      const doc = docs.find((d) => d.id === targetRow.documentId);
+      learnFromVerifiedRow(targetRow, fields, doc?.category);
+      setLearnedRulesCount(loadLearnedRules().length);
+    }
     notify('success', status === 'approved' ? 'Row marked as verified' : 'Row flagged for review');
+  };
+
+  const trainFromCurrentResults = () => {
+    const verifiedRows = rows.filter((r) => r.reviewStatus === 'approved');
+    const sourceRows = verifiedRows.length > 0 ? verifiedRows : rows;
+    if (!sourceRows.length) {
+      notify('warning', 'No extracted rows available to train from');
+      return;
+    }
+    let learned = 0;
+    for (const r of sourceRows) {
+      const doc = docs.find((d) => d.id === r.documentId);
+      learned += learnFromVerifiedRow(r, fields, doc?.category);
+    }
+    const total = loadLearnedRules().length;
+    setLearnedRulesCount(total);
+    notify('success', `Learned ${learned} pattern(s) locally (${total} total rules in browser)`);
+  };
+
+  const resetLearnedMemory = () => {
+    clearLearnedRules();
+    setLearnedRulesCount(0);
+    notify('info', 'Local self-training memory cleared');
   };
 
   const clearAllData = () => {
@@ -779,6 +825,11 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
         reprocessDocument,
         persistSession,
         setPersistSession,
+        selfTrainEnabled,
+        setSelfTrainEnabled,
+        learnedRulesCount,
+        trainFromCurrentResults,
+        resetLearnedMemory,
         runDiscovery,
         toggleDiscoveredField,
         selectAllDiscovered,
