@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ExtractMe by Azrotix Media — Under Development (Launching in 3 Days)</title>
+  <meta name="description" content="ExtractMe by Azrotix Media is currently under development and launching in 3 days. Free, open-source, privacy-first document intelligence platform." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Urbanist:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="cb-root" class="cb" data-theme="light" data-palette="mono">
+    <div class="cb-mesh" aria-hidden="true"><i></i><i></i><i></i></div>
+
+    <div class="cb-container">
+      <!-- Sticky Corbel Header -->
+      <header class="cb-pane cb-header">
+        <a href="#top" class="brand-link">
+          <div class="brand-mark">
+            <svg width="22" height="22" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+              <path d="M4 11V6C4 4.9 4.9 4 6 4H11" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+              <path d="M25 4H30C31.1 4 32 4.9 32 6V11" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+              <path d="M4 25V30C4 31.1 4.9 32 6 32H11" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+              <path d="M25 32H30C31.1 32 32 31.1 32 30V25" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+              <path d="M11 12H25M11 18H21M11 24H16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+              <path d="M20 23L24 27L30 20" stroke="var(--cb-primary)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div>
+            <div class="brand-name">Extract<span>Me</span></div>
+            <div class="brand-sub cb-faint">BY AZROTIX MEDIA</div>
+          </div>
+        </a>
+
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span class="cb-well" style="padding:6px 12px;border-radius:999px;font-size:11.5px;font-weight:700;">
+            Under Development · 3 Days
+          </span>
+          <button id="theme-toggle" type="button" class="cb-btn cb-btn-icon" aria-label="Toggle light or dark theme">
+            <svg id="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+            <svg id="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          </button>
+          <a href="#contact" class="cb-btn-ink">Notify / Contact</a>
+        </div>
+      </header>
+
+      <!-- Under Development Hero + Flip-Calendar Countdown -->
+      <section id="top" class="cb-pane hero-pane reveal is-in" style="text-align:center;">
+        <div class="cb-well badge-pill" style="margin-left:auto;margin-right:auto;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--cb-primary)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          Site Under Development · Public Release in 3 Days
+        </div>
+
+        <h1 style="max-width:780px;margin:0 auto;">ExtractMe is launching in 3 days.</h1>
+        <p class="lead cb-muted" style="margin:14px auto 0;max-width:640px;">
+          <strong>Any document. Meaningful data.</strong> Turn bulk PDFs, scanned forms, and images into verified, editable spreadsheets — 100% locally and privacy-first.
+        </p>
+
+        <!-- Flip-Calendar Countdown -->
+        <div class="flip-clock" role="timer" aria-label="Launch countdown">
+          <div class="flip-unit">
+            <div id="card-days" class="flip-card">
+              <span class="flip-pin-l" aria-hidden="true"></span>
+              <span class="flip-pin-r" aria-hidden="true"></span>
+              <span id="flip-days" class="flip-val">03</span>
+            </div>
+            <span class="flip-label">Days</span>
+          </div>
+          <div class="flip-unit">
+            <div id="card-hours" class="flip-card">
+              <span class="flip-pin-l" aria-hidden="true"></span>
+              <span class="flip-pin-r" aria-hidden="true"></span>
+              <span id="flip-hours" class="flip-val">00</span>
+            </div>
+            <span class="flip-label">Hours</span>
+          </div>
+          <div class="flip-unit">
+            <div id="card-mins" class="flip-card">
+              <span class="flip-pin-l" aria-hidden="true"></span>
+              <span class="flip-pin-r" aria-hidden="true"></span>
+              <span id="flip-mins" class="flip-val">00</span>
+            </div>
+            <span class="flip-label">Minutes</span>
+          </div>
+          <div class="flip-unit">
+            <div id="card-secs" class="flip-card">
+              <span class="flip-pin-l" aria-hidden="true"></span>
+              <span class="flip-pin-r" aria-hidden="true"></span>
+              <span id="flip-secs" class="flip-val">00</span>
+            </div>
+            <span class="flip-label">Seconds</span>
+          </div>
+        </div>
+
+        <div class="cta-row" style="justify-content:center;">
+          <a href="#preview" class="cb-btn cb-btn-lg">Preview Dashboard</a>
+          <a href="#contact" class="cb-btn-ink cb-btn-lg">Get Notified / Contact</a>
+        </div>
+      </section>
+
+      <!-- 40% SaaS Dashboard Preview Screen -->
+      <section id="preview" class="cb-pane section-pane reveal">
+        <div class="section-head">
+          <div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <h2>Inside ExtractMe — Workspace Sneak Peek</h2>
+              <span class="cb-well" style="padding:4px 10px;border-radius:999px;font-size:11px;font-weight:700;">Interactive Preview</span>
+            </div>
+            <p class="section-desc cb-muted">Click the dock icons on the left of the dashboard screen to preview how ExtractMe turns raw documents into verified spreadsheets.</p>
+          </div>
+        </div>
+
+        <div class="dash-shell">
+          <!-- Mini Floating Dark Dock -->
+          <div class="dash-dock" role="tablist" aria-label="Dashboard preview tabs">
+            <button type="button" class="dash-dock-btn is-active" data-dash-tab="overview" title="Overview" aria-label="Overview">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+            </button>
+            <button type="button" class="dash-dock-btn" data-dash-tab="discover" title="Discover Fields" aria-label="Discover Fields">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+            </button>
+            <button type="button" class="dash-dock-btn" data-dash-tab="results" title="Spreadsheet Results" aria-label="Spreadsheet Results">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>
+            </button>
+          </div>
+
+          <!-- Dashboard Screen Body -->
+          <div class="dash-main">
+            <div class="dash-topbar">
+              <div>
+                <div class="cb-faint" style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;">ExtractMe Workspace</div>
+                <strong id="dash-view-title" style="font-size:15px;">Workspace Overview · Sneak Peek</strong>
+              </div>
+              <span class="cb-well" style="padding:5px 11px;border-radius:999px;font-size:11px;font-weight:700;"> · Zero Cloud Upload</span>
+            </div>
+
+            <!-- Tab 1: Overview -->
+            <div data-dash-panel="overview">
+              <div class="tile-grid" style="grid-template-columns:repeat(auto-fit,minmax(175px,1fr));">
+                <div class="cb-tile cb-sky" style="min-height:104px;padding:16px;">
+                  <span style="font-size:11.5px;font-weight:600;opacity:.8;">Supported Formats</span>
+                  <div style="font-size:18px;font-weight:700;margin-top:8px;">PDF · IMG · DOCX · ZIP</div>
+                </div>
+                <div class="cb-tile cb-mint" style="min-height:104px;padding:16px;">
+                  <span style="font-size:11.5px;font-weight:600;opacity:.8;">Field Discovery</span>
+                  <div style="font-size:18px;font-weight:700;margin-top:8px;">Zero Fixed Schema</div>
+                </div>
+                <div class="cb-tile cb-lemon" style="min-height:104px;padding:16px;">
+                  <span style="font-size:11.5px;font-weight:600;opacity:.8;">OCR Languages</span>
+                  <div style="font-size:18px;font-weight:700;margin-top:8px;">English + हिंदी</div>
+                </div>
+                <div class="cb-tile cb-coral" style="min-height:104px;padding:16px;">
+                  <span style="font-size:11.5px;font-weight:600;opacity:.8;">Clean Exports</span>
+                  <div style="font-size:18px;font-weight:700;margin-top:8px;">XLSX · CSV · JSON</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 2: Field Discovery -->
+            <div data-dash-panel="discover" style="display:none;">
+              <div class="dash-table-wrap">
+                <table class="dash-table">
+                  <thead>
+                    <tr>
+                      <th>Detected Field</th>
+                      <th>Matched Labels</th>
+                      <th>Type</th>
+                      <th>Sample Value</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><strong>Student Name</strong></td>
+                      <td class="cb-muted">Candidate Name, नाम</td>
+                      <td>Text</td>
+                      <td>Aarav Sharma</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Registration No</strong></td>
+                      <td class="cb-muted">Enrolment No., पंजीकरण संख्या</td>
+                      <td>Identifier</td>
+                      <td>REG-2024-8812</td>
+                    </tr>
+                    <tr>
+                      <td><strong>Total Payable</strong></td>
+                      <td class="cb-muted">Grand Total, कुल शुल्क</td>
+                      <td>Currency</td>
+                      <td>₹1,250.00</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Tab 3: Spreadsheet Results -->
+            <div data-dash-panel="results" style="display:none;">
+              <div class="dash-table-wrap">
+                <table class="dash-table">
+                  <thead>
+                    <tr>
+                      <th>Document</th>
+                      <th>Name</th>
+                      <th>Identifier</th>
+                      <th>Amount / Marks</th>
+                      <th>Verification</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><strong>SYNTHETIC_INV_041.pdf</strong></td>
+                      <td>Northwind Supply</td>
+                      <td>INV-2026-041</td>
+                      <td>$1,416.00</td>
+                      <td><span class="status-chip">Verified · 99%</span></td>
+                    </tr>
+                    <tr>
+                      <td><strong>SYNTHETIC_MARKSHEET.png</strong></td>
+                      <td>Aarav Sharma</td>
+                      <td>REG-2024-8812</td>
+                      <td>438 / 500 (87.6%)</td>
+                      <td><span class="status-chip">Verified · 98%</span></td>
+                    </tr>
+                    <tr>
+                      <td><strong>SYNTHETIC_HINDI_09.jpg</strong></td>
+                      <td>राजेश कुमार वर्मा</td>
+                      <td>HIN-2026-4410</td>
+                      <td>₹1,250.00</td>
+                      <td><span class="status-chip">Verified · 96%</span></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Contact -->
+      <section id="contact" class="cb-pane section-pane reveal">
+        <div class="section-head">
+          <div>
+            <h2>Contact Azrotix Media</h2>
+            <p class="section-desc cb-muted">Have questions before launch or want early access? Reach out directly.</p>
+          </div>
+        </div>
+
+        <div class="cards-2">
+          <div class="cb-subpane" style="padding:22px;display:flex;flex-direction:column;justify-content:space-between;gap:16px;">
+            <div>
+              <h3>Direct Channels</h3>
+              <p class="cb-muted" style="font-size:13px;line-height:1.6;margin:8px 0 16px;">
+                ExtractMe is developed by <strong>Azrotix Media</strong>. Launching publicly in 3 days.
+              </p>
+              <div style="display:grid;gap:10px;font-size:13px;">
+                <div class="cb-well" style="padding:12px 14px;border-radius:14px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                  <div>
+                    <div class="cb-faint" style="font-size:11px;font-weight:700;">EMAIL</div>
+                    <strong>contact@azrotixmedia.in</strong>
+                  </div>
+                  <button id="copy-email-btn" type="button" class="cb-btn cb-btn-sm">Copy</button>
+                </div>
+                <div class="cb-well" style="padding:12px 14px;border-radius:14px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                  <div>
+                    <div class="cb-faint" style="font-size:11px;font-weight:700;">WEBSITE</div>
+                    <strong>azrotixmedia.in</strong>
+                  </div>
+                  <a href="https://azrotixmedia.in" target="_blank" rel="noreferrer" class="cb-btn cb-btn-sm">Visit ↗</a>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <form id="contact-form" class="cb-subpane form-grid" style="padding:22px;" novalidate>
+            <div class="form-row">
+              <div>
+                <label class="form-label" for="c-name">Your Name</label>
+                <input id="c-name" type="text" class="cb-input" placeholder="Aarav Sharma" required />
+              </div>
+              <div>
+                <label class="form-label" for="c-email">Email Address</label>
+                <input id="c-email" type="email" class="cb-input" placeholder="you@company.com" required />
+              </div>
+            </div>
+            <div>
+              <label class="form-label" for="c-subject">Subject</label>
+              <input id="c-subject" type="text" class="cb-input" placeholder="Launch notification / Inquiry" />
+            </div>
+            <div>
+              <label class="form-label" for="c-message">Message</label>
+              <textarea id="c-message" class="cb-textarea" placeholder="Tell us about your document workflow..." required></textarea>
+            </div>
+            <div style="display:flex;justify-content:flex-end;">
+              <button type="submit" class="cb-btn-ink">Send Message</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- Footer Watermark -->
+      <footer class="cb-footer cb-muted">
+        <div>ExtractMe · Any document. Meaningful data.</div>
+        <div>
+          Dev by <strong>Azrotix Media</strong> · Visit <a href="https://azrotixmedia.in" target="_blank" rel="noreferrer">azrotixmedia.in</a> for more details
+        </div>
+      </footer>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -2,10 +2,10 @@
   "name": "ExtractMe by Azrotix Media",
   "short_name": "ExtractMe",
   "description": "Any document. Meaningful data. Free, open-source, privacy-first document intelligence.",
-  "start_url": "/",
+  "start_url": "/workspace",
   "display": "standalone",
-  "background_color": "#F8F9FB",
-  "theme_color": "#166534",
+  "background_color": "#EFEFED",
+  "theme_color": "#121212",
   "icons": [
     {
       "src": "/icon.svg",

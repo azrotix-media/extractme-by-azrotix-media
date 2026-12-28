@@ -120,8 +120,11 @@ interface BrowserSessionContextValue {
   capabilities: ProviderCapabilities | null;
   refreshCapabilities: () => Promise<void>;
   processing: ProcessingState;
-  addFiles: (files: FileList | File[], autoDiscover?: boolean) => Promise<void>;
+  addFiles: (files: FileList | File[], autoDiscover?: boolean, autoExtract?: boolean) => Promise<boolean>;
   loadSyntheticMixedSamples: () => Promise<void>;
+  reprocessDocument: (docId: string, strategy: OcrStrategy) => Promise<void>;
+  persistSession: boolean;
+  setPersistSession: (v: boolean) => void;
   runDiscovery: (exhaustive?: boolean, docsOverride?: BrowserDocument[]) => void;
   toggleDiscoveredField: (id: string) => void;
   selectAllDiscovered: (selected: boolean) => void;
@@ -162,6 +165,84 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
   const [ollamaModel, setOllamaModel] = useState('qwen2.5:1.5b');
   const [capabilities, setCapabilities] = useState<ProviderCapabilities | null>(null);
   const [customTemplates, setCustomTemplates] = useState<LocalTemplate[]>([]);
+  const [persistSession, setPersistSession] = useState<boolean>(() => localStorage.getItem('extractme_persist_session') !== 'false');
+
+  useEffect(() => {
+    localStorage.setItem('extractme_persist_session', String(persistSession));
+  }, [persistSession]);
+
+  // IndexedDB local session recovery (100% browser-only)
+  const idbPutSession = (payload: {
+    docs: BrowserDocument[];
+    discoveredFields: DiscoveredField[];
+    fields: SchemaFieldDef[];
+    rows: BrowserExtractedRow[];
+  }) => {
+    if (typeof indexedDB === 'undefined') return;
+    try {
+      const req = indexedDB.open('extractme_session_db', 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains('session')) req.result.createObjectStore('session');
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('session', 'readwrite');
+        tx.objectStore('session').put(payload, 'active');
+      };
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
+
+  const idbClearSession = () => {
+    if (typeof indexedDB === 'undefined') return;
+    try {
+      const req = indexedDB.open('extractme_session_db', 1);
+      req.onsuccess = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('session')) return;
+        const tx = db.transaction('session', 'readwrite');
+        tx.objectStore('session').delete('active');
+      };
+    } catch {
+      // Ignore
+    }
+  };
+
+  useEffect(() => {
+    if (!persistSession || typeof indexedDB === 'undefined') return;
+    try {
+      const req = indexedDB.open('extractme_session_db', 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains('session')) req.result.createObjectStore('session');
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('session')) return;
+        const tx = db.transaction('session', 'readonly');
+        const getReq = tx.objectStore('session').get('active');
+        getReq.onsuccess = () => {
+          const saved = getReq.result as
+            | { docs?: BrowserDocument[]; discoveredFields?: DiscoveredField[]; fields?: SchemaFieldDef[]; rows?: BrowserExtractedRow[] }
+            | undefined;
+          if (saved?.docs?.length) {
+            setDocs(saved.docs);
+            if (saved.discoveredFields) setDiscoveredFields(saved.discoveredFields);
+            if (saved.fields) setFields(saved.fields);
+            if (saved.rows) setRows(saved.rows);
+          }
+        };
+      };
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!persistSession) return;
+    if (docs.length === 0 && rows.length === 0) return;
+    idbPutSession({ docs, discoveredFields, fields, rows });
+  }, [docs, discoveredFields, fields, rows, persistSession]);
 
   const cancelRef = useRef(false);
   const [processing, setProcessing] = useState<ProcessingState>({
@@ -196,9 +277,9 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
     notify('success', `Discovered ${discovered.length} field(s) across ${targetDocs.length} document(s)`);
   };
 
-  const addFiles = async (fileInput: FileList | File[], autoDiscover = true) => {
+  const addFiles = async (fileInput: FileList | File[], autoDiscover = true, autoExtract = false): Promise<boolean> => {
     const rawArr = Array.from(fileInput);
-    if (!rawArr.length) return;
+    if (!rawArr.length) return false;
 
     // Expand any ZIP archives safely
     const expandedFiles: File[] = [];
@@ -214,7 +295,7 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
         expandedFiles.push(f);
       }
     }
-    if (!expandedFiles.length) return;
+    if (!expandedFiles.length) return false;
 
     cancelRef.current = false;
     const t0 = performance.now();
@@ -269,13 +350,46 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
 
     if (autoDiscover && nextDocs.length > 0) {
       setProcessing((p) => ({ ...p, stage: 'Discovering available fields' }));
-      runDiscovery(nextDocs.length <= 20, nextDocs);
+      const disc = discoverFieldsFromDocuments(nextDocs, { exhaustive: nextDocs.length <= 20 });
+      setDiscoveredFields(disc.fields);
+      setUncertainFields(disc.uncertainFields);
+      setRejectedCandidates(disc.rejectedCandidates);
+
+      if (autoExtract && disc.fields.some((f) => f.selected)) {
+        const activeSchema: SchemaFieldDef[] = disc.fields
+          .filter((f) => f.selected)
+          .map((df) => ({
+            name: df.displayName,
+            key: df.key,
+            data_type: df.dataType,
+            is_required: false,
+            alternative_labels: df.originalLabels,
+          }));
+        setFields(activeSchema);
+        setProcessing((p) => ({ ...p, stage: 'Identifying requested fields', completed: 0, total: nextDocs.length }));
+        const out: BrowserExtractedRow[] = [];
+        for (let i = 0; i < nextDocs.length; i++) {
+          try {
+            const row = await extractDocumentInBrowser(nextDocs[i], activeSchema, mode, ollamaUrl, ollamaModel);
+            out.push(row);
+          } catch {
+            // Skip failed doc
+          }
+          setProcessing((p) => ({ ...p, completed: out.length }));
+        }
+        setRows(out);
+        setSelectedRowIds([]);
+        setProcessing((p) => ({ ...p, active: false }));
+        notify('success', `Extracted ${out.length} document(s) automatically`);
+        return true;
+      }
     }
 
     setProcessing((p) => ({ ...p, active: false }));
     if (failed) {
       notify('error', `${failed} file(s) could not be read`);
     }
+    return false;
   };
 
   const loadSyntheticMixedSamples = async () => {
@@ -300,7 +414,81 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
       'resumes/SYNTHETIC_RESUME_01.txt',
       { type: 'text/plain' }
     );
-    await addFiles([f1, f2, f3], true);
+    const f4 = new File(
+      [
+        'अंकपत्र / MARKSHEET (SYNTHETIC SAMPLE)\nछात्र का नाम: राजेश कुमार वर्मा\nपंजीकरण संख्या: HIN-2026-4410\nकुल अंक: 500\nप्राप्त अंक: 445\nप्रतिशत: 89.0%\n',
+      ],
+      'academic/SYNTHETIC_HINDI_MARKSHEET.txt',
+      { type: 'text/plain' }
+    );
+
+    const filesToAdd: File[] = [f1, f2, f3, f4];
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 760;
+      canvas.height = 460;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#f6f4ee';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.save();
+        ctx.translate(380, 230);
+        ctx.rotate(-0.025);
+        ctx.translate(-380, -230);
+        ctx.fillStyle = '#1f2937';
+        ctx.font = 'bold 24px sans-serif';
+        ctx.fillText('SYNTHETIC SCANNED RECEIPT', 50, 70);
+        ctx.font = '20px monospace';
+        ctx.fillText('Vendor Name: Metro Office Mart', 50, 130);
+        ctx.fillText('Invoice Number: RCP-2026-908', 50, 175);
+        ctx.fillText('Invoice Date: 2026-12-01', 50, 220);
+        ctx.fillText('Total Amount: $340.00', 50, 265);
+        ctx.restore();
+        const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/png'));
+        if (blob) {
+          filesToAdd.push(new File([blob], 'scanned/SYNTHETIC_SCANNED_RECEIPT.png', { type: 'image/png' }));
+        }
+      }
+    } catch {
+      // Canvas unavailable
+    }
+
+    await addFiles(filesToAdd, true);
+  };
+
+  const reprocessDocument = async (docId: string, strategy: OcrStrategy) => {
+    const doc = docs.find((d) => d.id === docId);
+    if (!doc) return;
+    setProcessing({
+      active: true,
+      stage: 'Running OCR',
+      currentDocument: doc.filename,
+      completed: 0,
+      failed: 0,
+      total: 1,
+      elapsedMs: 0,
+    });
+    try {
+      let updatedDoc = doc;
+      const previewUrl = doc.pages[0]?.previewDataUrl;
+      if (previewUrl) {
+        const res = await fetch(previewUrl);
+        const blob = await res.blob();
+        const imgFile = new File([blob], doc.filename.replace(/\.[^.]+$/, '.png'), { type: 'image/png' });
+        const reparsed = await parseBrowserDocument(imgFile, new Set<string>(), ocrLang, () => {}, strategy);
+        updatedDoc = { ...doc, pages: reparsed.pages, combinedText: reparsed.combinedText };
+        setDocs((prev) => prev.map((d) => (d.id === docId ? updatedDoc : d)));
+      }
+      if (fields.length > 0) {
+        const newRow = await extractDocumentInBrowser(updatedDoc, fields, mode, ollamaUrl, ollamaModel);
+        setRows((prev) => prev.map((r) => (r.documentId === docId ? newRow : r)));
+      }
+      notify('success', `Re-scanned "${doc.filename}" with ${strategy} mode`);
+    } catch {
+      notify('error', `Could not re-scan "${doc.filename}"`);
+    } finally {
+      setProcessing((p) => ({ ...p, active: false }));
+    }
   };
 
   const toggleDiscoveredField = (id: string) => {
@@ -512,6 +700,7 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
     setFields([]);
     setRows([]);
     setSelectedRowIds([]);
+    idbClearSession();
     notify('success', 'All session data cleared');
   };
 
@@ -587,6 +776,9 @@ export const BrowserSessionProvider: React.FC<{ children: React.ReactNode }> = (
         processing,
         addFiles,
         loadSyntheticMixedSamples,
+        reprocessDocument,
+        persistSession,
+        setPersistSession,
         runDiscovery,
         toggleDiscoveredField,
         selectAllDiscovered,

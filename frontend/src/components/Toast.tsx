@@ -57,13 +57,13 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       {children}
       <div
         aria-live="polite"
-        className="fixed bottom-4 right-4 z-50 flex w-full max-w-sm flex-col gap-2 px-4 sm:px-0 pointer-events-none"
+        className="fixed bottom-4 right-4 z-[90] flex w-full max-w-sm flex-col gap-2 px-4 sm:px-0 pointer-events-none"
       >
         {toasts.map((t) => (
           <div
             key={t.id}
             role="status"
-            className="dg-toast-enter pointer-events-auto flex items-start gap-2.5 rounded-lg border border-[#E4E4E7] bg-white p-3 shadow-md dark:border-zinc-800 dark:bg-zinc-900"
+            className="dg-toast-enter pointer-events-auto flex items-start gap-2.5 rounded-2xl border border-zinc-200/80 bg-white/95 p-3.5 shadow-lg backdrop-blur-md dark:border-zinc-700/80 dark:bg-zinc-900/95"
           >
             <div className="mt-0.5">{iconFor(t.type)}</div>
             <div className="flex-1 min-w-0">

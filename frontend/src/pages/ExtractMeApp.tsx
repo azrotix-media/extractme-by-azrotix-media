@@ -114,6 +114,7 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
     docs,
     discoveredFields,
     uncertainFields,
+    rejectedCandidates,
     fields,
     rows,
     selectedRowIds,
@@ -126,6 +127,7 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
     setOcrLang,
     uiLang,
     setUiLang,
+    t,
     ollamaUrl,
     setOllamaUrl,
     ollamaModel,
@@ -135,6 +137,9 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
     processing,
     addFiles,
     loadSyntheticMixedSamples,
+    reprocessDocument,
+    persistSession,
+    setPersistSession,
     runDiscovery,
     toggleDiscoveredField,
     selectAllDiscovered,
@@ -151,6 +156,8 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
     clearAllData,
     templates,
     applyTemplate,
+    saveCustomTemplate,
+    deleteCustomTemplate,
   } = useBrowserSession();
 
   const { notify } = useToast();
@@ -168,6 +175,7 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
 
   useEffect(() => {
     localStorage.setItem('extractme_cb_theme', theme);
+    document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);
   useEffect(() => {
     localStorage.setItem('extractme_cb_palette', palette);
@@ -176,9 +184,31 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
   const [tab, setTab] = useState<ExtractMeTab>(initialTab);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [pwaPrompt, setPwaPrompt] = useState<{ prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> } | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+      }
+    };
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setPwaPrompt(e as unknown as { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+    };
+  }, []);
 
   // Upload & Drag state
   const [dragActive, setDragActive] = useState(false);
+  const [autoExtractOnUpload, setAutoExtractOnUpload] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const zipInputRef = useRef<HTMLInputElement>(null);
@@ -192,22 +222,61 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
   const [fieldSearch, setFieldSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [selectedForMerge, setSelectedForMerge] = useState<string[]>([]);
+  const [mergeSheetOpen, setMergeSheetOpen] = useState(false);
+  const [mergeNameDraft, setMergeNameDraft] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [customFieldName, setCustomFieldName] = useState('');
   const [customFieldType, setCustomFieldType] = useState<SchemaFieldDef['data_type']>('text');
   const [showUncertain, setShowUncertain] = useState(false);
+  const [showRejected, setShowRejected] = useState(false);
+  const [saveTplOpen, setSaveTplOpen] = useState(false);
+  const [tplNameDraft, setTplNameDraft] = useState('');
+  const [tplDescDraft, setTplDescDraft] = useState('');
 
   // Results & Verification sheet
   const [resultSearch, setResultSearch] = useState('');
   const [resultFilter, setResultFilter] = useState<'all' | 'review' | 'approved'>('all');
-  const [resultView, setResultView] = useState<'table' | 'cards'>('table');
+  const [resultView, setResultView] = useState<'table' | 'cards'>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 640 ? 'cards' : 'table'
+  );
+  const [inlineEditCell, setInlineEditCell] = useState<{ rowId: string; key: string } | null>(null);
+  const [inlineDraft, setInlineDraft] = useState('');
   const [inspectCell, setInspectCell] = useState<{
     row: BrowserExtractedRow;
     field: SchemaFieldDef;
     cell: BrowserExtractedCell;
   } | null>(null);
   const [inspectDraft, setInspectDraft] = useState('');
+
+  const navigateInspectRow = useCallback(
+    (dir: 'prev' | 'next' | 'next_unverified') => {
+      if (!inspectCell || rows.length === 0) return;
+      const curIdx = rows.findIndex((r) => r.rowId === inspectCell.row.rowId);
+      if (curIdx === -1) return;
+      let targetRow: BrowserExtractedRow | undefined;
+      if (dir === 'prev') {
+        targetRow = rows[(curIdx - 1 + rows.length) % rows.length];
+      } else if (dir === 'next') {
+        targetRow = rows[(curIdx + 1) % rows.length];
+      } else {
+        targetRow =
+          rows.slice(curIdx + 1).find((r) => r.reviewStatus !== 'approved') ||
+          rows.slice(0, curIdx).find((r) => r.reviewStatus !== 'approved');
+      }
+      if (!targetRow) {
+        setInspectCell(null);
+        notify('success', 'All rows verified');
+        return;
+      }
+      const key = inspectCell.field.key || inspectCell.field.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+      const nextCell = targetRow.cells[key];
+      if (!nextCell) return;
+      setInspectCell({ row: targetRow, field: inspectCell.field, cell: nextCell });
+      setInspectDraft(nextCell.value ?? '');
+    },
+    [inspectCell, rows, notify]
+  );
 
   // Export settings
   const [exportFormat, setExportFormat] = useState<'xlsx' | 'csv' | 'json'>('xlsx');
@@ -216,8 +285,15 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
   const [exportSheetName, setExportSheetName] = useState('Extracted Data');
   const [exportIncludeSource, setExportIncludeSource] = useState(true);
   const [exportIncludeConf, setExportIncludeConf] = useState(false);
+  const [exportOnlyVerified, setExportOnlyVerified] = useState(false);
+  const [exportSelectedCols, setExportSelectedCols] = useState<string[]>([]);
   const [exportHeadingLang, setExportHeadingLang] = useState<'original' | 'en' | 'hi' | 'bilingual'>('original');
   const [lastExport, setLastExport] = useState<{ name: string; count: number } | null>(null);
+
+  useEffect(() => {
+    const keys = fields.map((f) => f.key || f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'));
+    setExportSelectedCols(keys);
+  }, [fields]);
 
   // Theme switch with View Transitions circle wipe when supported
   const toggleTheme = useCallback(
@@ -292,17 +368,38 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
     });
   }, [rows, resultSearch, resultFilter]);
 
+  const duplicateValuesByField = useMemo(() => {
+    const map: Record<string, Set<string>> = {};
+    fields
+      .filter((f) => f.data_type === 'identifier' || f.data_type === 'email')
+      .forEach((f) => {
+        const key = f.key || f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+        const seen = new Set<string>();
+        const dups = new Set<string>();
+        rows.forEach((r) => {
+          const val = (r.cells[key]?.value || '').trim().toLowerCase();
+          if (!val) return;
+          if (seen.has(val)) dups.add(val);
+          seen.add(val);
+        });
+        if (dups.size > 0) map[key] = dups;
+      });
+    return map;
+  }, [rows, fields]);
+
   // Upload handlers
   const handleFilesSelected = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
-    await addFiles(Array.from(fileList), true);
+    const extracted = await addFiles(Array.from(fileList), true, autoExtractOnUpload);
+    if (extracted) setTab('results');
   };
 
   const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setDragActive(false);
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      await addFiles(Array.from(e.dataTransfer.files), true);
+      const extracted = await addFiles(Array.from(e.dataTransfer.files), true, autoExtractOnUpload);
+      if (extracted) setTab('results');
     }
   };
 
@@ -324,11 +421,15 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
       return;
     }
     const first = discoveredFields.find((f) => f.id === selectedForMerge[0]);
-    const name = window.prompt('Merged field name:', first?.displayName || 'Merged Field');
-    if (name && name.trim()) {
-      mergeDiscoveredFields(selectedForMerge, name.trim());
-      setSelectedForMerge([]);
-    }
+    setMergeNameDraft(first?.displayName || 'Merged Field');
+    setMergeSheetOpen(true);
+  };
+
+  const confirmMergeFields = () => {
+    if (!mergeNameDraft.trim() || selectedForMerge.length < 2) return;
+    mergeDiscoveredFields(selectedForMerge, mergeNameDraft.trim());
+    setSelectedForMerge([]);
+    setMergeSheetOpen(false);
   };
 
   const toggleMergeCheck = (id: string) => {
@@ -342,8 +443,11 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
       const idSet = new Set(selectedRowIds);
       base = base.filter((r) => idSet.has(r.rowId));
     }
+    if (exportOnlyVerified) {
+      base = base.filter((r) => r.reviewStatus === 'approved');
+    }
     if (!base.length) {
-      notify('warning', 'No extracted rows available to export');
+      notify('warning', 'No extracted rows match your export filter');
       return;
     }
     const cleanName = (exportFilename.trim() || 'extractme_export').replace(/[^a-zA-Z0-9_-]+/g, '_');
@@ -367,6 +471,11 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
       return;
     }
 
+    const activeExportFields = fields.filter((f) => {
+      const k = f.key || f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+      return exportSelectedCols.length === 0 || exportSelectedCols.includes(k);
+    });
+
     const resolveHeading = (f: SchemaFieldDef) => {
       if (exportHeadingLang === 'original') return f.name;
       const concept = findCrossLangConcept(f.name);
@@ -381,7 +490,7 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
         Document: sanitizeSpreadsheetValue(r.filename),
         Status: r.reviewStatus,
       };
-      fields.forEach((f) => {
+      activeExportFields.forEach((f) => {
         const key = f.key || f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
         const heading = resolveHeading(f);
         const cell = r.cells[key];
@@ -423,10 +532,16 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
     notify('success', `Exported ${records.length} records to XLSX`);
   };
 
-  const pageTitle = DOCK_ITEMS.find((d) => d.id === tab)?.label || 'Overview';
+  const tabLabel = (id: ExtractMeTab): string => {
+    if (id === 'documents') return t.navDocuments;
+    if (id === 'results') return t.navSpreadsheet;
+    if (id === 'downloads') return t.navExports;
+    return DOCK_ITEMS.find((d) => d.id === id)?.label || id;
+  };
+
+  const pageTitle = tabLabel(tab);
 
   const pillItems = PRIMARY_PILL_TABS.map((id) => {
-    const item = DOCK_ITEMS.find((d) => d.id === id)!;
     const count =
       id === 'documents'
         ? docs.length
@@ -435,7 +550,7 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
           : id === 'results'
             ? rows.length
             : undefined;
-    return { id, label: item.label, count };
+    return { id, label: tabLabel(id), count };
   });
 
   const activePill: ExtractMeTab | null = PRIMARY_PILL_TABS.includes(tab) ? tab : null;
@@ -596,11 +711,53 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                 className="cb-btn h-9 rounded-full px-3.5 text-xs font-semibold text-rose-600 dark:text-rose-400"
               >
                 <Trash2 size={14} />
-                <span className="hidden sm:inline">Clear Session</span>
+                <span className="hidden sm:inline">{t.clearData}</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setCmdOpen(true)}
+              title="Quick Command Menu (Ctrl+K)"
+              className="cb-btn hidden h-9 rounded-full px-3 text-[11px] font-semibold sm:inline-flex"
+            >
+              ⌘K
+            </button>
           </div>
         </header>
+
+        {/* Guided 4-Step Workflow Stepper */}
+        <nav
+          aria-label="Extraction workflow steps"
+          className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl bg-[var(--cb-glass)] px-3.5 py-2 shadow-[inset_0_0_0_1px_var(--cb-rim)]"
+        >
+          {[
+            { id: 'overview' as const, num: '1', label: `Upload (${docs.length})`, done: docs.length > 0 },
+            { id: 'discover' as const, num: '2', label: `Select Fields (${selectedFieldCount})`, done: selectedFieldCount > 0 },
+            { id: 'results' as const, num: '3', label: `Extract & Verify (${rows.length})`, done: rows.length > 0 && reviewNeededCount === 0 },
+            { id: 'downloads' as const, num: '4', label: 'Export', done: !!lastExport },
+          ].map((step, idx) => {
+            const active = tab === step.id || (step.id === 'results' && tab === 'extraction');
+            return (
+              <React.Fragment key={step.id}>
+                <button
+                  type="button"
+                  onClick={() => setTab(step.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-semibold transition-colors ${
+                    active
+                      ? 'bg-[var(--cb-pill)] text-[var(--cb-on-pill)]'
+                      : step.done
+                        ? 'bg-[var(--cb-primary-soft)] text-[var(--cb-primary-ink)]'
+                        : 'cb-muted hover:bg-[var(--cb-well)]'
+                  }`}
+                >
+                  {step.done && !active ? <Check size={12} /> : <span>{step.num}.</span>}
+                  <span>{step.label}</span>
+                </button>
+                {idx < 3 && <span className="cb-faint text-xs">→</span>}
+              </React.Fragment>
+            );
+          })}
+        </nav>
 
         {/* Global Active Processing Banner */}
         <AnimatePresence>
@@ -704,9 +861,15 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                       <h2 className="text-base font-bold tracking-tight">Document Upload</h2>
                       <p className="cb-muted text-xs">Any document. Meaningful data. PDF, JPG, PNG, TIFF, WEBP, DOCX, TXT, or ZIP.</p>
                     </div>
-                    <span className="cb-well rounded-full px-2.5 py-1 text-[11px] font-semibold">
-                      100% Local Processing
-                    </span>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <label className="flex items-center gap-2 text-[11px] font-semibold">
+                        <Switch on={autoExtractOnUpload} onChange={setAutoExtractOnUpload} label="Auto-extract after upload" />
+                        Auto-Extract
+                      </label>
+                      <span className="cb-well rounded-full px-2.5 py-1 text-[11px] font-semibold">
+                        {t.localRamOnly}
+                      </span>
+                    </div>
                   </div>
 
                   <div
@@ -725,9 +888,9 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                     <div className="mb-3 grid h-12 w-12 place-items-center rounded-2xl bg-[var(--cb-pill)] text-[var(--cb-on-pill)]">
                       <Upload size={20} />
                     </div>
-                    <p className="text-sm font-semibold">Drop files, folders, or ZIP archives here</p>
+                    <p className="text-sm font-semibold">{t.dropHere}</p>
                     <p className="cb-muted mt-1 text-xs">
-                      Fields are discovered automatically from your actual documents — no predefined schema required.
+                      {t.dropSub}
                     </p>
 
                     <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
@@ -736,14 +899,14 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                         onClick={() => fileInputRef.current?.click()}
                         className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--cb-pill)] px-4 text-xs font-semibold text-[var(--cb-on-pill)] transition-transform active:scale-95"
                       >
-                        <Plus size={14} /> Select Files
+                        <Plus size={14} /> {t.selectFiles}
                       </button>
                       <button
                         type="button"
                         onClick={() => folderInputRef.current?.click()}
                         className="cb-btn h-9 rounded-full px-3.5 text-xs font-semibold"
                       >
-                        <FolderOpen size={14} /> Select Folder
+                        <FolderOpen size={14} /> {t.selectFolder}
                       </button>
                       <button
                         type="button"
@@ -917,6 +1080,7 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                         <th className="py-2.5 px-3 font-semibold">Category</th>
                         <th className="py-2.5 px-3 font-semibold">Pages</th>
                         <th className="py-2.5 px-3 font-semibold">Engine</th>
+                        <th className="py-2.5 px-3 font-semibold">Quality</th>
                         <th className="py-2.5 px-3 font-semibold">Size</th>
                         <th className="py-2.5 pl-3 text-right font-semibold">Actions</th>
                       </tr>
@@ -933,6 +1097,21 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                           <td className="py-3 px-3 capitalize">{doc.category || 'general'}</td>
                           <td className="py-3 px-3">{doc.pages.length}</td>
                           <td className="py-3 px-3">{doc.pages[0]?.engine === 'tesseract_js' ? 'Tesseract OCR' : 'Direct Text'}</td>
+                          <td className="py-3 px-3">
+                            {(() => {
+                              const q = doc.pages[0]?.quality;
+                              if (!q) return <span className="cb-well rounded-full px-2 py-0.5 text-[10px] font-semibold">Digital</span>;
+                              const label =
+                                q.blurSeverity === 'blurry'
+                                  ? 'Blurry · Restored'
+                                  : q.blurSeverity === 'mild_blur'
+                                    ? 'Mild Blur'
+                                    : q.hasShadowOrUnevenLighting
+                                      ? 'Shadow · Balanced'
+                                      : 'Sharp';
+                              return <span className="cb-well rounded-full px-2 py-0.5 text-[10px] font-semibold">{label}</span>;
+                            })()}
+                          </td>
                           <td className="py-3 px-3 tabular-nums">{formatBytes(doc.sizeBytes)}</td>
                           <td className="py-3 pl-3 text-right">
                             <div className="inline-flex items-center gap-1.5">
@@ -1079,8 +1258,24 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                 <div className="rounded-2xl bg-[var(--cb-glass-2)] p-10 text-center">
                   <p className="text-sm font-semibold">No fields discovered yet</p>
                   <p className="cb-muted mt-1 text-xs">
-                    Upload documents in Overview or add a custom field above to begin.
+                    Upload documents, load a sample batch, or add a custom field above to begin.
                   </p>
+                  <div className="mt-4 flex flex-wrap justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--cb-pill)] px-4 text-xs font-semibold text-[var(--cb-on-pill)]"
+                    >
+                      <Plus size={13} /> Select Files
+                    </button>
+                    <button
+                      type="button"
+                      onClick={loadSyntheticMixedSamples}
+                      className="cb-btn h-8 rounded-full px-3.5 text-xs font-semibold"
+                    >
+                      Load Sample Batch
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -1223,6 +1418,30 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                   )}
                 </div>
               )}
+
+              {rejectedCandidates.length > 0 && (
+                <div className="mt-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowRejected((v) => !v)}
+                    className="cb-faint text-xs font-semibold hover:underline"
+                  >
+                    {showRejected ? 'Hide' : 'Show'} Discovery Diagnostics — rejected noise ({rejectedCandidates.length})
+                  </button>
+                  {showRejected && (
+                    <div className="cb-scroll mt-2 max-h-44 overflow-auto rounded-2xl bg-[var(--cb-glass-2)] p-3 text-[11px]">
+                      <div className="grid gap-1.5 sm:grid-cols-2">
+                        {rejectedCandidates.slice(0, 30).map((rc, i) => (
+                          <div key={`${rc.label}-${i}`} className="flex items-center justify-between gap-2 rounded-lg bg-[var(--cb-glass)] px-2.5 py-1">
+                            <span className="truncate font-mono">{rc.label}</span>
+                            <span className="cb-muted shrink-0">{rc.reason}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </Land>
           )}
 
@@ -1278,6 +1497,14 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                     />
                   </div>
 
+                  <div className="flex items-center justify-between gap-3 rounded-2xl bg-[var(--cb-glass-2)] p-3.5">
+                    <div>
+                      <div className="text-xs font-bold">Local Session Recovery</div>
+                      <div className="cb-muted text-[11px]">Save workspace in browser IndexedDB across refreshes</div>
+                    </div>
+                    <Switch on={persistSession} onChange={setPersistSession} label="Persist local session" />
+                  </div>
+
                   <div className="pt-2">
                     <button
                       type="button"
@@ -1292,8 +1519,24 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
               </Land>
 
               <Land i={1} className="cb-pane p-6 lg:col-span-5">
-                <h2 className="text-base font-bold">Reusable Templates</h2>
-                <p className="cb-muted mb-4 text-xs">Apply a preset schema or keep using dynamically discovered fields.</p>
+                <div className="mb-4 flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold">Reusable Templates</h2>
+                    <p className="cb-muted text-xs">Apply a preset or save your current schema.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTplNameDraft('');
+                      setTplDescDraft('');
+                      setSaveTplOpen(true);
+                    }}
+                    disabled={fields.length === 0}
+                    className="cb-btn h-8 rounded-full px-3 text-xs font-semibold disabled:opacity-40"
+                  >
+                    <Plus size={13} /> Save Schema
+                  </button>
+                </div>
                 <div className="grid gap-2.5">
                   {templates.map((tpl) => (
                     <div key={tpl.id} className="flex items-center justify-between gap-3 rounded-2xl bg-[var(--cb-glass-2)] p-3.5">
@@ -1301,16 +1544,28 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                         <div className="text-xs font-bold">{tpl.name}</div>
                         <div className="cb-muted truncate text-[11px]">{tpl.description}</div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          applyTemplate(tpl);
-                          setTab('discover');
-                        }}
-                        className="cb-btn h-8 shrink-0 rounded-full px-3 text-xs font-semibold"
-                      >
-                        Apply
-                      </button>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            applyTemplate(tpl);
+                            setTab('discover');
+                          }}
+                          className="cb-btn h-8 rounded-full px-3 text-xs font-semibold"
+                        >
+                          Apply
+                        </button>
+                        {!tpl.isBuiltin && (
+                          <button
+                            type="button"
+                            onClick={() => deleteCustomTemplate(tpl.id)}
+                            aria-label={`Delete ${tpl.name}`}
+                            className="cb-muted grid h-8 w-8 place-items-center rounded-full hover:bg-rose-500/15 hover:text-rose-500"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1358,6 +1613,31 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                     value={resultView}
                     onChange={setResultView}
                   />
+                  {filteredRows.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedRowIds(
+                          selectedRowIds.length === filteredRows.length ? [] : filteredRows.map((r) => r.rowId)
+                        )
+                      }
+                      className="cb-btn h-8 rounded-full px-3 text-xs font-semibold"
+                    >
+                      {selectedRowIds.length === filteredRows.length ? 'Deselect All' : 'Select All'}
+                    </button>
+                  )}
+                  {selectedRowIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        selectedRowIds.forEach((id) => verifyRow(id, 'approved'));
+                        notify('success', `Verified ${selectedRowIds.length} selected record(s)`);
+                      }}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 text-xs font-semibold text-white transition-transform hover:bg-emerald-700 active:scale-95"
+                    >
+                      <CheckCircle2 size={13} /> Verify Selected ({selectedRowIds.length})
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setTab('downloads')}
@@ -1374,8 +1654,38 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                   <FileSpreadsheet size={28} className="cb-muted mx-auto mb-2 opacity-60" />
                   <p className="text-sm font-semibold">No extracted records yet</p>
                   <p className="cb-muted mt-1 text-xs">
-                    Select fields in Discover Fields and click Start Extraction.
+                    {docs.length === 0
+                      ? 'Upload documents or load the sample batch to see extracted results.'
+                      : 'Select fields in Discover Fields and click Start Extraction.'}
                   </p>
+                  <div className="mt-4 flex flex-wrap justify-center gap-2">
+                    {docs.length === 0 ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--cb-pill)] px-4 text-xs font-semibold text-[var(--cb-on-pill)]"
+                        >
+                          <Plus size={13} /> Select Files
+                        </button>
+                        <button
+                          type="button"
+                          onClick={loadSyntheticMixedSamples}
+                          className="cb-btn h-8 rounded-full px-3.5 text-xs font-semibold"
+                        >
+                          Load Sample Batch
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setTab('discover')}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[var(--cb-pill)] px-4 text-xs font-semibold text-[var(--cb-on-pill)]"
+                      >
+                        Go to Discover Fields →
+                      </button>
+                    )}
+                  </div>
                 </div>
               ) : resultView === 'table' ? (
                 <div className="overflow-x-auto">
@@ -1423,27 +1733,63 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                             const key = f.key || f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
                             const cell = row.cells[key];
                             const val = cell?.value ?? '';
-                            const needsReview = cell?.reviewStatus === 'manual_review_required' || cell?.reviewStatus === 'review_suggested';
+                            const isDup = !!val && !!duplicateValuesByField[key]?.has(val.trim().toLowerCase());
+                            const isBadEmail = f.data_type === 'email' && !!val && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val.trim());
+                            const needsReview =
+                              cell?.reviewStatus === 'manual_review_required' ||
+                              cell?.reviewStatus === 'review_suggested' ||
+                              isDup ||
+                              isBadEmail;
+                            const isInline = inlineEditCell?.rowId === row.rowId && inlineEditCell?.key === key;
                             return (
                               <td key={key} className="py-2 px-3">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (!cell) return;
-                                    setInspectCell({ row, field: f, cell });
-                                    setInspectDraft(cell.value ?? '');
-                                  }}
-                                  className={`group flex w-full min-w-[110px] items-center justify-between gap-2 rounded-lg px-2 py-1 text-left transition-colors hover:bg-[var(--cb-well)] ${
-                                    needsReview ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300' : ''
-                                  }`}
-                                >
-                                  <span className="truncate">{val || <span className="cb-faint italic">empty</span>}</span>
-                                  {cell?.confidence != null && (
-                                    <span className="cb-faint text-[10px] opacity-0 group-hover:opacity-100">
-                                      {Math.round(cell.confidence * 100)}%
-                                    </span>
-                                  )}
-                                </button>
+                                {isInline ? (
+                                  <input
+                                    type="text"
+                                    value={inlineDraft}
+                                    onChange={(e) => setInlineDraft(e.target.value)}
+                                    onBlur={() => {
+                                      updateCell(row.rowId, key, inlineDraft);
+                                      setInlineEditCell(null);
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        updateCell(row.rowId, key, inlineDraft);
+                                        setInlineEditCell(null);
+                                        notify('success', 'Cell updated');
+                                      } else if (e.key === 'Escape') {
+                                        setInlineEditCell(null);
+                                      }
+                                    }}
+                                    autoFocus
+                                    className="cb-input h-7 w-full min-w-[110px] rounded-lg px-2 text-xs"
+                                  />
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (!cell) return;
+                                      setInspectCell({ row, field: f, cell });
+                                      setInspectDraft(cell.value ?? '');
+                                    }}
+                                    onDoubleClick={(e) => {
+                                      e.stopPropagation();
+                                      setInlineEditCell({ rowId: row.rowId, key });
+                                      setInlineDraft(val);
+                                    }}
+                                    title="Click to inspect evidence · Double-click to edit inline"
+                                    className={`group flex w-full min-w-[110px] items-center justify-between gap-2 rounded-lg px-2 py-1 text-left transition-colors hover:bg-[var(--cb-well)] ${
+                                      needsReview ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300' : ''
+                                    }`}
+                                  >
+                                    <span className="truncate">{val || <span className="cb-faint italic">empty</span>}</span>
+                                    {cell?.confidence != null && (
+                                      <span className="cb-faint text-[10px] opacity-0 group-hover:opacity-100">
+                                        {Math.round(cell.confidence * 100)}%
+                                      </span>
+                                    )}
+                                  </button>
+                                )}
                               </td>
                             );
                           })}
@@ -1594,7 +1940,99 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                       <Switch on={exportIncludeConf} onChange={setExportIncludeConf} label="Include confidence scores" />
                       Include Confidence
                     </label>
+                    <label className="flex items-center gap-2 text-xs font-medium">
+                      <Switch on={exportOnlyVerified} onChange={setExportOnlyVerified} label="Only verified rows" />
+                      Only Verified Rows
+                    </label>
                   </div>
+
+                  {fields.length > 0 && (
+                    <div>
+                      <div className="mb-1.5 text-xs font-semibold">Columns to Include ({exportSelectedCols.length}/{fields.length})</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {fields.map((f) => {
+                          const key = f.key || f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+                          const on = exportSelectedCols.includes(key);
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() =>
+                                setExportSelectedCols((prev) =>
+                                  prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+                                )
+                              }
+                              className={`h-7 rounded-full px-3 text-[11px] font-semibold transition-colors ${
+                                on ? 'bg-[var(--cb-pill)] text-[var(--cb-on-pill)]' : 'cb-well cb-muted'
+                              }`}
+                            >
+                              {f.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Live 3-Row Export Preview */}
+                  {rows.length > 0 && fields.length > 0 && (
+                    <div className="rounded-2xl bg-[var(--cb-glass-2)] p-3.5">
+                      <div className="cb-muted mb-2 text-[11px] font-semibold">Live Export Preview (first 3 rows)</div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-[11px]">
+                          <thead>
+                            <tr className="cb-muted border-b border-[var(--cb-line)]">
+                              <th className="py-1.5 pr-2 font-semibold">Document</th>
+                              {fields
+                                .filter((f) => {
+                                  const k = f.key || f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+                                  return exportSelectedCols.length === 0 || exportSelectedCols.includes(k);
+                                })
+                                .slice(0, 5)
+                                .map((f) => {
+                                  const c = exportHeadingLang === 'original' ? null : findCrossLangConcept(f.name);
+                                  const h = !c
+                                    ? f.name
+                                    : exportHeadingLang === 'en'
+                                      ? c.canonicalEn
+                                      : exportHeadingLang === 'hi'
+                                        ? c.canonicalHi
+                                        : `${c.canonicalEn} / ${c.canonicalHi}`;
+                                  return (
+                                    <th key={f.key || f.name} className="py-1.5 px-2 font-semibold whitespace-nowrap">
+                                      {h}
+                                    </th>
+                                  );
+                                })}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[var(--cb-line)]">
+                            {(exportOnlyVerified ? rows.filter((r) => r.reviewStatus === 'approved') : rows)
+                              .slice(0, 3)
+                              .map((r) => (
+                                <tr key={r.rowId}>
+                                  <td className="py-1.5 pr-2 font-semibold whitespace-nowrap">{r.filename}</td>
+                                  {fields
+                                    .filter((f) => {
+                                      const k = f.key || f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+                                      return exportSelectedCols.length === 0 || exportSelectedCols.includes(k);
+                                    })
+                                    .slice(0, 5)
+                                    .map((f) => {
+                                      const k = f.key || f.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+                                      return (
+                                        <td key={k} className="py-1.5 px-2 truncate max-w-[140px]">
+                                          {r.cells[k]?.value || '—'}
+                                        </td>
+                                      );
+                                    })}
+                                </tr>
+                              ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap items-center gap-3 pt-2">
                     <button
@@ -1648,6 +2086,20 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                       docker compose up -d --build
                     </code>
                   </div>
+
+                  {pwaPrompt && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await pwaPrompt.prompt();
+                        await pwaPrompt.userChoice;
+                        setPwaPrompt(null);
+                      }}
+                      className="inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[var(--cb-pill)] px-4 text-xs font-semibold text-[var(--cb-on-pill)]"
+                    >
+                      <Download size={14} /> Install ExtractMe App (PWA)
+                    </button>
+                  )}
                 </div>
               </Land>
             </div>
@@ -1720,6 +2172,14 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
                       className="cb-input h-9 w-full rounded-xl px-3 text-xs"
                     />
                   </div>
+                  <div className="flex items-center justify-between gap-3 rounded-2xl bg-[var(--cb-glass-2)] p-3.5">
+                    <div>
+                      <div className="text-xs font-bold">Local Session Recovery</div>
+                      <div className="cb-muted text-[11px]">Save workspace in browser IndexedDB across refreshes</div>
+                    </div>
+                    <Switch on={persistSession} onChange={setPersistSession} label="Persist local session" />
+                  </div>
+
                   <div className="pt-2">
                     <button
                       type="button"
@@ -1908,29 +2368,44 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
         title={inspectCell ? `${inspectCell.field.name} — Verification` : 'Verify Value'}
         footer={
           inspectCell && (
-            <>
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => setInspectCell(null)}
-                className="cb-btn h-9 rounded-full px-4 text-xs font-semibold"
+                onClick={() => navigateInspectRow('prev')}
+                className="cb-btn h-9 rounded-full px-3.5 text-xs font-semibold"
               >
-                Cancel
+                ← Prev
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const key =
-                    inspectCell.field.key || inspectCell.field.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-                  updateCell(inspectCell.row.rowId, key, inspectDraft);
-                  verifyRow(inspectCell.row.rowId, 'approved');
-                  setInspectCell(null);
-                  notify('success', 'Value updated & verified');
-                }}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--cb-pill)] px-4 text-xs font-semibold text-[var(--cb-on-pill)]"
-              >
-                <Check size={14} /> Save & Verify
-              </button>
-            </>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const key =
+                      inspectCell.field.key || inspectCell.field.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+                    updateCell(inspectCell.row.rowId, key, inspectDraft);
+                    verifyRow(inspectCell.row.rowId, 'approved');
+                    setInspectCell(null);
+                    notify('success', 'Value updated & verified');
+                  }}
+                  className="cb-btn h-9 rounded-full px-3.5 text-xs font-semibold"
+                >
+                  <Check size={14} /> Save & Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const key =
+                      inspectCell.field.key || inspectCell.field.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+                    updateCell(inspectCell.row.rowId, key, inspectDraft);
+                    verifyRow(inspectCell.row.rowId, 'approved');
+                    navigateInspectRow('next_unverified');
+                  }}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--cb-pill)] px-4 text-xs font-semibold text-[var(--cb-on-pill)]"
+                >
+                  Save & Next Unverified →
+                </button>
+              </div>
+            </div>
           )
         }
       >
@@ -1984,7 +2459,33 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
 
               {page?.previewDataUrl && (
                 <div>
-                  <div className="cb-muted mb-1 font-semibold">Document Page Preview</div>
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                    <span className="cb-muted font-semibold">Document Page Preview</span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={processing.active}
+                        onClick={async () => {
+                          await reprocessDocument(inspectCell.row.documentId, 'deep');
+                          setInspectCell(null);
+                        }}
+                        className="cb-btn h-7 rounded-full px-2.5 text-[11px] font-semibold disabled:opacity-40"
+                      >
+                        <RefreshCw size={11} /> Re-scan Deep
+                      </button>
+                      <button
+                        type="button"
+                        disabled={processing.active}
+                        onClick={async () => {
+                          await reprocessDocument(inspectCell.row.documentId, 'handwriting');
+                          setInspectCell(null);
+                        }}
+                        className="cb-btn h-7 rounded-full px-2.5 text-[11px] font-semibold disabled:opacity-40"
+                      >
+                        Re-scan Handwriting
+                      </button>
+                    </div>
+                  </div>
                   <img
                     src={page.enhancedDataUrl || page.previewDataUrl}
                     alt="Document page source"
@@ -2028,6 +2529,127 @@ export const ExtractMeApp: React.FC<{ initialTab?: ExtractMeTab }> = ({ initialT
         <p className="cb-muted text-xs leading-relaxed">
           This removes all uploaded documents, discovered fields, and extracted spreadsheet rows from browser memory. Nothing was ever uploaded to a server.
         </p>
+      </CorbelSheet>
+
+      {/* Merge Fields Sheet */}
+      <CorbelSheet
+        open={mergeSheetOpen}
+        onClose={() => setMergeSheetOpen(false)}
+        title={`Merge ${selectedForMerge.length} Fields`}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setMergeSheetOpen(false)}
+              className="cb-btn h-9 rounded-full px-4 text-xs font-semibold"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={confirmMergeFields}
+              disabled={!mergeNameDraft.trim()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--cb-pill)] px-4 text-xs font-semibold text-[var(--cb-on-pill)] disabled:opacity-40"
+            >
+              <GitMerge size={13} /> Merge Fields
+            </button>
+          </>
+        }
+      >
+        <div className="grid gap-3 text-xs">
+          <p className="cb-muted">Combine equivalent labels into one canonical spreadsheet column.</p>
+          <div>
+            <label className="mb-1 block font-semibold">Canonical Field Name</label>
+            <input
+              type="text"
+              value={mergeNameDraft}
+              onChange={(e) => setMergeNameDraft(e.target.value)}
+              className="cb-input h-10 w-full rounded-xl px-3 text-sm"
+              autoFocus
+            />
+          </div>
+        </div>
+      </CorbelSheet>
+
+      {/* Save Custom Template Sheet */}
+      <CorbelSheet
+        open={saveTplOpen}
+        onClose={() => setSaveTplOpen(false)}
+        title="Save Schema as Template"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setSaveTplOpen(false)}
+              className="cb-btn h-9 rounded-full px-4 text-xs font-semibold"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!tplNameDraft.trim()) return;
+                saveCustomTemplate(tplNameDraft.trim(), 'Custom', tplDescDraft.trim() || `${fields.length} fields`, fields);
+                setSaveTplOpen(false);
+              }}
+              disabled={!tplNameDraft.trim()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--cb-pill)] px-4 text-xs font-semibold text-[var(--cb-on-pill)] disabled:opacity-40"
+            >
+              Save Template
+            </button>
+          </>
+        }
+      >
+        <div className="grid gap-3 text-xs">
+          <div>
+            <label className="mb-1 block font-semibold">Template Name</label>
+            <input
+              type="text"
+              value={tplNameDraft}
+              onChange={(e) => setTplNameDraft(e.target.value)}
+              placeholder="e.g. College Admission Form"
+              className="cb-input h-10 w-full rounded-xl px-3 text-sm"
+              autoFocus
+            />
+          </div>
+          <div>
+            <label className="mb-1 block font-semibold">Description</label>
+            <input
+              type="text"
+              value={tplDescDraft}
+              onChange={(e) => setTplDescDraft(e.target.value)}
+              placeholder="Short note about this document type"
+              className="cb-input h-10 w-full rounded-xl px-3 text-sm"
+            />
+          </div>
+        </div>
+      </CorbelSheet>
+
+      {/* Quick Command Menu (Ctrl+K) */}
+      <CorbelSheet open={cmdOpen} onClose={() => setCmdOpen(false)} title="Quick Navigation (Ctrl+K)">
+        <div className="grid gap-2">
+          {DOCK_ITEMS.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setTab(item.id);
+                  setCmdOpen(false);
+                }}
+                className={`flex items-center justify-between rounded-2xl p-3 text-left text-xs font-semibold ${
+                  tab === item.id ? 'bg-[var(--cb-pill)] text-[var(--cb-on-pill)]' : 'bg-[var(--cb-glass-2)] hover:bg-[var(--cb-well)]'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Icon size={16} /> {tabLabel(item.id)}
+                </span>
+                <span className="opacity-60">Go →</span>
+              </button>
+            );
+          })}
+        </div>
       </CorbelSheet>
     </div>
   );
